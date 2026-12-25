@@ -1,7 +1,8 @@
 const encoder = new TextEncoder();
 const SESSION_COOKIE = "__Host-siam_seni_session";
 const SESSION_SECONDS = 8 * 60 * 60;
-const PBKDF2_ITERATIONS = 310000;
+// Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
+const PBKDF2_ITERATIONS = 100000;
 let schemaInitPromise = null;
 const COLLECTIONS = [
   "temps", "cooling", "deviations", "controls", "controlLog",
