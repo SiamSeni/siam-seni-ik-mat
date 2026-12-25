@@ -58,7 +58,10 @@ async function api(request, env, url) {
   if (!session) return json({ error: "กรุณาเข้าสู่ระบบใหม่" }, 401);
 
   if (path === "/api/me" && method === "GET") return json({ user: publicUser(session.user) });
-  if (path === "/api/password" && method === "POST") return changeOwnPassword(request, env, session);
+  if (path === "/api/password" && method === "POST") {
+    if (session.user.role !== "admin") return json({ error: "Bare administrator kan endre passord." }, 403);
+    return changeOwnPassword(request, env, session);
+  }
   if (path === "/api/data" && method === "GET") return getData(env);
   if (path === "/api/data" && method === "PUT") return putData(request, env);
   if (path === "/api/users" && method === "GET") {
