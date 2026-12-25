@@ -11,6 +11,33 @@
 @media(max-width:950px){.app{grid-template-columns:205px 1fr}.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.main{padding-inline:20px}}
 @media(max-width:620px){.app{display:block}.sidebar{position:sticky;top:0;z-index:10;display:block;padding:8px 10px;box-shadow:0 5px 18px #183c311c}.brand,.nav-label,.side-bottom{display:none}.nav{display:flex;gap:4px;overflow:auto;scrollbar-width:none}.nav button{white-space:nowrap;padding:9px;font-size:11px;gap:6px}.ico{font-size:14px;width:auto}.main{padding:17px 12px 32px}.topbar{margin-bottom:20px;align-items:flex-start}.top-actions{gap:5px;flex-wrap:wrap;justify-content:flex-end}.top-actions .btn{font-size:0;width:40px;padding:0}.top-actions .btn span{font-size:15px}.user-chip{font-size:9px;padding:7px}.welcome{padding:16px;align-items:flex-start;flex-direction:column}.welcome .primary{width:100%}.stats{gap:8px}.stat{padding:12px;min-height:94px}.num{font-size:23px}.panel{padding:14px}.cards{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.field.full{grid-column:auto}.heading{align-items:flex-start}.heading .primary{font-size:11px;padding:8px}.row-actions{justify-content:flex-start}.auth-card{padding:21px}.history-export{align-items:stretch;flex-direction:column}.history-export label,.history-export input,.history-export .primary{width:100%}}
 @media print{body{background:white}.sidebar,.top-actions,.history-export,.history-export-note,.welcome .primary,.toolbar,.row-actions,.link,.footer{display:none!important}.app{display:block}.main{padding:0;max-width:none}.grid{grid-template-columns:1fr 1fr}.panel,.stat{break-inside:avoid}}
+.recent-panel{container-type:inline-size}
+.recent-panel .panel-head{flex-wrap:wrap;margin-bottom:4px}
+.recent-panel .link{white-space:nowrap}
+.recent-row{
+  display:grid;grid-template-columns:32px minmax(0,1fr) fit-content(44%);
+  grid-template-areas:"icon title value" "icon meta value";
+  gap:4px 11px;align-items:center;padding:13px 0;
+  font-size:13px;line-height:1.4;overflow-wrap:anywhere
+}
+.recent-row+.recent-row{border-top:1px solid #edf0ed}
+.recent-row:last-child{padding-bottom:4px}
+.recent-icon{grid-area:icon;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:#edf5ef;color:var(--green)}
+.recent-title{grid-area:title;min-width:0;font-weight:650}
+.recent-meta{grid-area:meta;display:flex;flex-wrap:wrap;gap:2px 6px;min-width:0;font-size:11px;color:#607369;font-variant-numeric:tabular-nums}
+.recent-meta .recent-kind::after{content:"·";margin-left:6px}
+.recent-value{grid-area:value;min-width:0;text-align:right;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.recent-title,.recent-value{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.recent-count{display:inline-block;max-width:100%;border-radius:20px;padding:5px 10px;font-size:11px}
+@container (max-width:370px){
+  .recent-row{grid-template-areas:"icon title value" "icon meta meta";column-gap:8px}
+  .recent-count{padding:4px 7px}
+}
+@container (max-width:275px){
+  .recent-row{grid-template-columns:28px minmax(0,1fr);grid-template-areas:"icon title" "icon meta" "icon value"}
+  .recent-icon{align-self:start;width:28px;height:28px}
+  .recent-value{text-align:left}
+}
 </style>
 </head>
 <body>
@@ -43,14 +70,55 @@ function id(){return Date.now().toString(36)+'-'+Math.random().toString(36).slic
 function canDeleteRecords(){return!!(currentUser&&currentUser.role==='admin')}
 function empty(icon,title,copy){return'<div class="empty"><div style="font-size:23px">'+icon+'</div><b>'+title+'</b>'+copy+'</div>'}
 function heading(title,subtitle,action){return'<div class="heading"><div><h1>'+title+'</h1><p class="sub">'+subtitle+'</p></div>'+(action||'')+'</div>'}
-function entries(){var a=[];state.temps.forEach(function(x){a.push(Object.assign({},x,{kind:'Temperatur',label:x.place,detail:(x.period?x.period+' · ':'')+x.value+' °C',clock:x.time||''}))});state.cooling.forEach(function(x){a.push(Object.assign({},x,{kind:'Nedkjøling',label:x.product,detail:x.startTemp+' °C → '+x.endTemp+' °C',clock:x.endTime||''}))});state.deviations.forEach(function(x){a.push(Object.assign({},x,{kind:'Avvik',label:x.title,detail:x.status==='closed'?'Lukket':'Åpent',clock:x.time||''}))});state.receipts.forEach(function(x){a.push(Object.assign({},x,{kind:'Varemottak',label:x.product,detail:[x.condition,x.receivedTemp!==''?x.receivedTemp+' °C':'',x.supplier].filter(Boolean).join(' · '),clock:x.time||''}))});state.controlLog.forEach(function(x){a.push(Object.assign({},x,{kind:'Kontroll',label:x.title,detail:x.frequency||'—',clock:x.time||'',readOnly:true}))});cleaningDailyGroups().forEach(function(x){a.push({id:'cleaning-'+x.date,date:x.date,kind:'Renhold daglig',label:'Daglig renhold',detail:x.tasks.length+' av '+x.total+' oppgaver · '+x.tasks.map(function(t){return t.title}).join(', '),clock:x.startTime===x.endTime?x.startTime:x.startTime+'–'+x.endTime,readOnly:true})});weeklyCleaningGroups().forEach(function(x){a.push({id:'weekly-cleaning-'+x.week,date:x.week,kind:'Renhold ukentlig',label:'Ukentlig renhold',detail:x.tasks.length+' av '+x.total+' oppgaver · '+x.tasks.map(function(t){return t.title}).join(', '),clock:x.startTime===x.endTime?x.startTime:x.startTime+'–'+x.endTime,readOnly:true})});return a.sort(function(a,b){return(b.date+' '+b.clock).localeCompare(a.date+' '+a.clock)})}
+function cleaningEntry(group,weekly){
+  var date=weekly?group.week:group.date;
+  var count=group.tasks.length+' av '+group.total+' oppgaver';
+  return {
+    id:(weekly?'weekly-cleaning-':'cleaning-')+date,date:date,
+    kind:weekly?'Renhold ukentlig':'Renhold daglig',
+    label:weekly?'Ukentlig renhold':'Daglig renhold',
+    detail:count+' · '+group.tasks.map(function(t){return t.title}).join(', '),
+    progress:count,complete:group.tasks.length===group.total,
+    clock:group.startTime===group.endTime?group.startTime:group.startTime+'–'+group.endTime,
+    readOnly:true
+  };
+}
+function entries(){var a=[];
+  state.temps.forEach(function(x){a.push(Object.assign({},x,{kind:'Temperatur',label:x.place,detail:(x.period?x.period+' · ':'')+x.value+' °C',clock:x.time||''}))});
+  state.cooling.forEach(function(x){a.push(Object.assign({},x,{kind:'Nedkjøling',label:x.product,detail:x.startTemp+' °C → '+x.endTemp+' °C',clock:x.endTime||''}))});
+  state.deviations.forEach(function(x){a.push(Object.assign({},x,{kind:'Avvik',label:x.title,detail:x.status==='closed'?'Lukket':'Åpent',clock:x.time||''}))});
+  state.receipts.forEach(function(x){a.push(Object.assign({},x,{kind:'Varemottak',label:x.product,detail:[x.condition,x.receivedTemp!==''?x.receivedTemp+' °C':'',x.supplier].filter(Boolean).join(' · '),clock:x.time||''}))});
+  state.controlLog.forEach(function(x){a.push(Object.assign({},x,{kind:'Kontroll',label:x.title,detail:x.frequency||'—',clock:x.time||'',readOnly:true}))});
+  cleaningDailyGroups().forEach(function(x){a.push(cleaningEntry(x,false))});
+  weeklyCleaningGroups().forEach(function(x){a.push(cleaningEntry(x,true))});
+  return a.sort(function(a,b){return(b.date+' '+b.clock).localeCompare(a.date+' '+a.clock)});
+}
+function recentRow(x){
+  var icons={
+    'Temperatur':'M14 13.5V5a3 3 0 0 0-6 0v8.5a5 5 0 1 0 6 0Z M11 9v9 M17 6h3 M17 10h2',
+    'Nedkjøling':'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z M12 7v5l3 2',
+    'Varemottak':'M12 2 3 7v10l9 5 9-5V7L12 2Z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',
+    'Avvik':'M12 3 2 20h20L12 3Z M12 9v4 M12 16.5v.1'
+  };
+  var icon=icons[x.kind]||'M5 12l4.5 4.5L19 7';
+  var meta=x.progress?'':'<span class="recent-kind">'+esc(x.kind)+'</span>';
+  var date=(x.kind==='Renhold ukentlig'?'Uke fra ':'')+dateText(x.date);
+  var value=x.progress
+    ? '<span class="recent-count '+(x.complete?'green':'gray')+'">'+esc(x.progress)+'</span>'
+    : esc(x.detail);
+  return '<div class="recent-row">'+
+    '<span class="recent-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icon+'"/></svg></span>'+
+    '<div class="recent-title">'+esc(x.label)+'</div>'+
+    '<div class="recent-meta">'+meta+'<span>'+date+'</span>'+(x.clock?'<span>kl. '+esc(x.clock)+'</span>':'')+'</div>'+
+    '<div class="recent-value">'+value+'</div></div>';
+}
 function controlRow(c){var done=controlDone(c);return'<div class="control-row"><button class="check '+(done?'done':'')+'"'+(done&&!canDeleteRecords()?' disabled':'')+' data-action="toggle-control" data-id="'+esc(c.id)+'" aria-label="'+(done?'Marker på nytt':'Marker utført')+'">'+(done?'✓':'')+'</button><div class="control-copy"><div class="control-name">'+esc(c.title)+'</div><div class="small">'+esc(c.frequency)+(done?' · Utført i dag':'')+'</div></div></div>'}
 function dashboard(){var open=state.deviations.filter(function(x){return x.status!=='closed'}).length,done=state.controls.filter(controlDone).length,tc=state.temps.filter(function(x){return x.date===today()}).length,cc=state.cooling.filter(function(x){return x.date===today()}).length,recent=entries().slice(0,5),pending=state.controls.filter(function(x){return!controlDone(x)}).slice(0,4);
-var recentHtml=recent.length?recent.map(function(x){return'<div class="activity"><div class="bubble">'+(x.kind==='Temperatur'?'℃':x.kind==='Nedkjøling'?'◷':x.kind==='Varemottak'?'📦':x.kind.indexOf('Renhold')===0?'✓':'!')+'</div><div class="act-main"><div class="act-title">'+esc(x.label)+'</div><div class="act-meta">'+x.kind+' · '+dateText(x.date)+' '+esc(x.clock)+'</div></div><div class="act-value">'+esc(x.detail)+'</div></div>'}).join(''):empty('▤','Ingen registreringer ennå','Legg inn dagens første måling eller kontroll.');
+var recentHtml=recent.length?recent.map(recentRow).join(''):empty('▤','Ingen registreringer ennå','Legg inn dagens første måling eller kontroll.');
 return heading('God dag 👋','Her får du oversikt over dagens internkontroll og matsikkerhet.','<span class="pill gray">'+new Date().toLocaleDateString('nb-NO',{day:'numeric',month:'long'})+'</span>')+
 '<section class="welcome"><div><h2>Trygg mat starter med gode rutiner.</h2><p>Registrer kontroller fortløpende, og følg opp avvik når de oppstår.</p></div><button class="primary" data-action="new-temp">＋ Ny registrering</button></section>'+
 '<section class="stats"><div class="stat"><div class="stat-top">Temperaturmålinger i dag<span class="stat-icon">℃</span></div><div class="num">'+tc+'</div><div class="foot">registrert i dag</div></div><div class="stat"><div class="stat-top">Kontroller utført<span class="stat-icon">✓</span></div><div class="num">'+done+' <span style="font-size:14px;color:#8b978e;font-weight:500">/ '+state.controls.length+'</span></div><div class="foot">markert i dag</div></div><div class="stat"><div class="stat-top">Åpne avvik<span class="stat-icon">!</span></div><div class="num">'+open+'</div><div class="foot">krever oppfølging</div></div><div class="stat"><div class="stat-top">Nedkjølingslogger<span class="stat-icon">◷</span></div><div class="num">'+cc+'</div><div class="foot">registrert i dag</div></div></section>'+
-'<section class="grid"><div class="panel"><div class="panel-head"><h2>Siste registreringer</h2><button class="link" data-page="history">Se historikk →</button></div>'+recentHtml+'</div><div class="panel"><div class="panel-head"><h2>Dagens kontroller</h2><button class="link" data-page="controls">Åpne liste →</button></div>'+(pending.length?pending.map(controlRow).join(''):empty('✓','Alt er markert','Dagens kontroller er utført.'))+'<div class="note"><b>Tips:</b> Tilpass kontrollpunktene til rutinene og risikoene i virksomheten.</div></div></section>'}
+'<section class="grid"><div class="panel recent-panel"><div class="panel-head"><h2>Siste registreringer</h2><button class="link" data-page="history">Se historikk →</button></div>'+recentHtml+'</div><div class="panel"><div class="panel-head"><h2>Dagens kontroller</h2><button class="link" data-page="controls">Åpne liste →</button></div>'+(pending.length?pending.map(controlRow).join(''):empty('✓','Alt er markert','Dagens kontroller er utført.'))+'<div class="note"><b>Tips:</b> Tilpass kontrollpunktene til rutinene og risikoene i virksomheten.</div></div></section>'}
 function tempTable(){if(!state.temps.length)return empty('℃','Ingen temperaturmålinger','Trykk «Registrer temperatur» for å legge inn en måling.');var rows=state.temps.slice().sort(function(a,b){return(b.date+b.time).localeCompare(a.date+a.time)}).map(function(x){var status='Ikke vurdert',cls='gray';if(x.min!==''&&x.max!==''){if(Number(x.value)>=Number(x.min)&&Number(x.value)<=Number(x.max)){status='Innenfor grense';cls='green'}else{status='Følg opp';cls='amber'}}return'<tr><td>'+dateText(x.date)+'<div class="small">'+esc(x.time)+'</div></td><td><b>'+esc(x.place)+'</b></td><td>'+esc(x.period||'Ikke angitt')+'</td><td><b>'+esc(x.value)+' °C</b></td><td>'+(x.min!==''&&x.max!==''?esc(x.min)+' til '+esc(x.max)+' °C':'—')+'</td><td><span class="pill '+cls+'">'+status+'</span></td><td><button class="mini red" data-action="delete-entry" data-kind="temps" data-id="'+esc(x.id)+'">Slett</button></td></tr>'}).join('');return'<div class="table-wrap"><table><thead><tr><th>Dato / tid</th><th>Utstyr / vare</th><th>Åpning / stenging</th><th>Måling</th><th>Grense</th><th>Vurdering</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'}
 function temperature(){return heading('Temperaturkontroll','Registrer temperaturer og sammenlign med grensene i virksomhetens rutiner.','<button class="primary" data-action="new-temp">＋ Registrer temperatur</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Kontrollgrenser kan variere etter produkt og rutine. Legg inn grensene dere bruker, så vises en enkel vurdering.</p>'+tempTable()+'</div>'}
 function cooling(){var body;if(!state.cooling.length)body=empty('◷','Ingen nedkjølingslogger','Opprett en logg når mat settes til nedkjøling.');else{body='<div class="table-wrap"><table><thead><tr><th>Dato</th><th>Produkt</th><th>Start</th><th>Slutt</th><th>Varighet</th><th>Ansvarlig</th><th></th></tr></thead><tbody>'+state.cooling.slice().sort(function(a,b){return b.date.localeCompare(a.date)}).map(function(x){return'<tr><td>'+dateText(x.date)+'</td><td><b>'+esc(x.product)+'</b></td><td>'+esc(x.startTemp)+' °C<div class="small">'+esc(x.startTime)+'</div></td><td>'+esc(x.endTemp)+' °C<div class="small">'+esc(x.endTime)+'</div></td><td>'+esc(x.duration||'—')+'</td><td>'+esc(x.responsible||'—')+'</td><td><button class="mini red" data-action="delete-entry" data-kind="cooling" data-id="'+esc(x.id)+'">Slett</button></td></tr>'}).join('')+'</tbody></table></div>'}return heading('Nedkjølingslogg','Følg nedkjølingen fra start til slutt.','<button class="primary" data-action="new-cooling">＋ Ny nedkjølingslogg</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Registrer målinger og tider etter virksomhetens rutiner. Bruk notatfeltet til tiltak eller ekstra observasjoner.</p>'+body+'</div>'}
