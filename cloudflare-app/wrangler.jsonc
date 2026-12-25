@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "lingering-sky-aac0",
+  "name": "siam-seni",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-24",
   "assets": {
