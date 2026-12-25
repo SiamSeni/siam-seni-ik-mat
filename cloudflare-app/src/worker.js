@@ -51,6 +51,7 @@ async function api(request, env, url) {
   }
   if (path === "/api/setup" && method === "POST") return setup(request, env);
   if (path === "/api/login" && method === "POST") return login(request, env);
+  if (path === "/api/login-form" && method === "POST") return loginForm(request, env);
   if (path === "/api/logout" && method === "POST") return logout(request, env);
 
   const session = await currentSession(request, env);
@@ -99,6 +100,31 @@ async function setup(request, env) {
 
 async function login(request, env) {
   const body = await readBody(request);
+  return authenticate(request, env, body);
+}
+
+async function loginForm(request, env) {
+  let body = null;
+  try {
+    const form = await request.formData();
+    body = { username: form.get("username"), password: form.get("password") };
+  } catch {}
+  const response = await authenticate(request, env, body);
+  if (response.status === 200) {
+    return new Response(null, {
+      status: 303,
+      headers: {
+        "Location": "/",
+        "Set-Cookie": response.headers.get("Set-Cookie") || "",
+        "Cache-Control": "no-store"
+      }
+    });
+  }
+  const error = response.status === 429 ? "locked" : "invalid";
+  return new Response(null, { status: 303, headers: { "Location": `/?login_error=${error}`, "Cache-Control": "no-store" } });
+}
+
+async function authenticate(request, env, body) {
   if (!body) return json({ error: "กรอกชื่อผู้ใช้และรหัสผ่าน" }, 400);
   const username = cleanUsername(body.username);
   const password = String(body.password || "");
