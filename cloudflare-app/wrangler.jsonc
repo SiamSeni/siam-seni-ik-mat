@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lingering-sky-aac0",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-24",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "siam-seni-internkontroll",
+      "database_id": "a13e285d-a058-48a9-820b-76aedc6fb83c"
+    }
+  ]
+}
+
