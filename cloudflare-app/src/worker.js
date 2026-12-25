@@ -63,7 +63,7 @@ async function api(request, env, url) {
     return changeOwnPassword(request, env, session);
   }
   if (path === "/api/data" && method === "GET") return getData(env);
-  if (path === "/api/data" && method === "PUT") return putData(request, env);
+  if (path === "/api/data" && method === "PUT") return putData(request, env, session);
   if (path === "/api/users" && method === "GET") {
     if (session.user.role !== "admin") return json({ error: "ไม่มีสิทธิ์จัดการบัญชี" }, 403);
     const result = await env.DB.prepare("SELECT id, username, display_name, role, active, created_at FROM users ORDER BY role, display_name").all();
@@ -237,25 +237,33 @@ async function updateStaff(request, env, userId, session) {
   return json({ ok: true });
 }
 
-async function getData(env) {
+async function readStoredState(env) {
   const [parts, meta] = await Promise.all([
     env.DB.prepare("SELECT collection, payload FROM app_state_parts ORDER BY part_key").all(),
     env.DB.prepare("SELECT revision FROM app_state_meta WHERE id = 1").first()
   ]);
-  if (!(parts.results || []).length) return json({ state: null, revision: Number(meta?.revision || 0) });
+  if (!(parts.results || []).length) return { state: null, revision: Number(meta?.revision || 0) };
   const state = Object.fromEntries(COLLECTIONS.map((key) => [key, []]));
   for (const part of parts.results || []) {
     if (!COLLECTIONS.includes(part.collection)) continue;
     const values = JSON.parse(part.payload);
     if (Array.isArray(values)) state[part.collection].push(...values);
   }
-  return json({ state, revision: Number(meta?.revision || 0) });
+  return { state, revision: Number(meta?.revision || 0) };
 }
 
-async function putData(request, env) {
+async function getData(env) {
+  return json(await readStoredState(env));
+}
+
+async function putData(request, env, session) {
   const body = await readBody(request);
   if (!body || !body.state || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 0) return json({ error: "ข้อมูลบันทึกไม่ถูกต้อง" }, 400);
   for (const key of COLLECTIONS) if (!Array.isArray(body.state[key])) return json({ error: "รูปแบบข้อมูลไม่ถูกต้อง" }, 400);
+  if (session.user.role !== "admin") {
+    const stored = await readStoredState(env);
+    if (stored.state && hasRemovedRecords(stored.state, body.state)) return json({ error: "Bare administrator kan slette historikk." }, 403);
+  }
   const partitions = partitionState(body.state);
   if (!partitions) return json({ error: "ข้อมูลมีขนาดใหญ่เกินไป ให้ส่งออกสำรองข้อมูลและติดต่อผู้ดูแล" }, 413);
   const writeId = randomToken(12);
@@ -274,6 +282,29 @@ async function putData(request, env) {
     return json({ error: "มีการบันทึกจากอีกอุปกรณ์ กรุณาโหลดหน้าใหม่ก่อนบันทึกต่อ", revision: Number(saved?.revision || 0) }, 409);
   }
   return json({ ok: true, revision: Number(saved.revision) });
+}
+
+function hasRemovedRecords(previousState, nextState) {
+  for (const collection of COLLECTIONS) {
+    const previous = Array.isArray(previousState[collection]) ? previousState[collection] : [];
+    const next = Array.isArray(nextState[collection]) ? nextState[collection] : [];
+    const nextKeys = new Set(next.map(recordKey));
+    if (previous.some((item) => !nextKeys.has(recordKey(item)))) return true;
+  }
+  for (const collection of ["controls", "cleaning", "weeklyCleaning"]) {
+    const nextById = new Map((nextState[collection] || []).map((item) => [String(item?.id), item]));
+    for (const previous of previousState[collection] || []) {
+      const next = nextById.get(String(previous?.id));
+      if (!next) continue;
+      const nextMarks = new Set((Array.isArray(next.marks) ? next.marks : []).map((mark) => JSON.stringify(mark)));
+      if ((Array.isArray(previous.marks) ? previous.marks : []).some((mark) => !nextMarks.has(JSON.stringify(mark)))) return true;
+    }
+  }
+  return false;
+}
+
+function recordKey(item) {
+  return item && item.id !== undefined && item.id !== null ? `id:${String(item.id)}` : `legacy:${JSON.stringify(item)}`;
 }
 
 function partitionState(state) {
