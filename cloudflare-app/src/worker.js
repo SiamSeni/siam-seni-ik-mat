@@ -72,7 +72,7 @@ async function api(request, env, url) {
   const userMatch = path.match(/^\/api\/users\/(\d+)$/);
   if (userMatch && method === "PATCH") {
     if (session.user.role !== "admin") return json({ error: "ไม่มีสิทธิ์จัดการบัญชี" }, 403);
-    return updateStaff(request, env, Number(userMatch[1]), session.user.id);
+    return updateStaff(request, env, Number(userMatch[1]), session);
   }
   return json({ error: "ไม่พบรายการนี้" }, 404);
 }
@@ -182,7 +182,7 @@ async function createStaff(request, env) {
   }
 }
 
-async function updateStaff(request, env, userId, currentUserId) {
+async function updateStaff(request, env, userId, session) {
   const body = await readBody(request);
   const user = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(userId).first();
   if (!user) return json({ error: "ไม่พบบัญชีนี้" }, 404);
@@ -190,11 +190,15 @@ async function updateStaff(request, env, userId, currentUserId) {
     const passwordError = validatePassword(String(body.password || ""), user.username);
     if (passwordError) return json({ error: passwordError }, 400);
     await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").bind(await makePasswordHash(String(body.password)), new Date().toISOString(), userId).run();
-    await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
+    if (userId === session.user.id) {
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").bind(userId, session.tokenHash).run();
+    } else {
+      await env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId).run();
+    }
     return json({ ok: true });
   }
   if (typeof body?.active !== "boolean") return json({ error: "ข้อมูลบัญชีไม่ถูกต้อง" }, 400);
-  if (userId === currentUserId && !body.active) return json({ error: "ไม่สามารถปิดบัญชีที่กำลังใช้งานอยู่" }, 400);
+  if (userId === session.user.id && !body.active) return json({ error: "ไม่สามารถปิดบัญชีที่กำลังใช้งานอยู่" }, 400);
   if (user.role === "admin" && !body.active) {
     const admins = await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'admin' AND active = 1").first();
     if (Number(admins?.count || 0) <= 1) return json({ error: "ต้องมีบัญชีผู้ดูแลอย่างน้อยหนึ่งบัญชี" }, 400);
