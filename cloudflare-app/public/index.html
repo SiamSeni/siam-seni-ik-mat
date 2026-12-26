@@ -100,6 +100,31 @@ body:has(.record-dialog[open]){overflow:hidden}
   .record-fields{gap:12px}
   .record-footer button{width:100%}
 }
+.record-footer{flex-wrap:wrap}
+.record-footer .edit-error{flex-basis:100%;margin:0;color:#963533;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.record-footer .edit-error:empty{display:none}
+.record-footer button:disabled,.record-bar button:disabled{opacity:.65;cursor:wait}
+.record-footer button{flex:0 1 auto;min-width:0}
+.record-footer .btn,.record-footer .primary{min-height:42px}
+#recordEdit .field,#recordEdit input,#recordEdit select,#recordEdit textarea{min-width:0}
+#recordEdit .field label{font-size:12px}
+#recordEdit .field :is(input,select,textarea){font-size:14px}
+#recordEdit .field input[hidden]{display:none}
+#recordEdit .edit-task{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+#recordEdit .task-label{display:flex;align-items:flex-start;gap:10px;font-size:14px;font-weight:600;line-height:1.45;cursor:pointer}
+#recordEdit input[type=checkbox]{width:19px;height:19px;flex:none;margin:1px 0;accent-color:var(--green)}
+#recordEdit .task-fields{margin-top:12px}
+#recordEdit .task-fields[hidden]{display:none}
+#recordEdit summary{font-size:13px;color:var(--green);font-weight:600;padding:12px 0 2px;cursor:pointer}
+#recordEdit details .form-grid{margin-top:10px}
+#recordEdit .edit-hint{font-size:13px;color:#566e63;line-height:1.45;margin:0 0 14px}
+#recordEdit [readonly],.card textarea[readonly]{background:#f3f6f3;color:#526a60}
+@media(max-width:600px){
+  .record-footer button{flex:1 1 0;width:auto;padding-inline:8px}
+  #recordEdit .field :is(input,select,textarea){font-size:16px}
+  #recordEdit .form-grid{grid-template-columns:minmax(0,1fr)}
+  #recordEdit .field.full{grid-column:1/-1}
+}
 .activity[data-record]{overflow-wrap:anywhere}
 .activity[data-record] .record-link{margin-top:10px}
 @media(max-width:620px){
@@ -133,7 +158,7 @@ body:has(.record-dialog[open]){overflow:hidden}
     <p id="recordDate" class="record-date"></p>
     <div id="recordContent"></div>
   </div>
-  <div class="record-footer"><button class="primary" type="button" data-close-record>Lukk</button></div>
+  <div class="record-footer"></div>
 </dialog>
 <script>
 (function(){
@@ -148,12 +173,13 @@ var currentUser=null,serverRevision=0,saveTimer=null,syncRetryTimer=null,syncRet
 function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function timeNow(){return new Date().toLocaleTimeString('nb-NO',{hour:'2-digit',minute:'2-digit'})}
 function controlDone(c){return(c.marks||[]).some(function(m){return m.date===today()})}
-function weekStart(){var d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function weekStart(date){var d=date?new Date(date+'T12:00:00'):new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function dateText(s){if(!s)return'—';var d=new Date(s.length===10?s+'T12:00:00':s);return isNaN(d)?esc(s):d.toLocaleDateString('nb-NO',{day:'2-digit',month:'short',year:'numeric'})}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){if(!window.__saveWarned){window.__saveWarned=true;showToast('Lokal sikkerhetskopi kunne ikke lagres.')}}if(currentUser)queueSave()}
+function cacheState(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){if(!window.__saveWarned){window.__saveWarned=true;showToast('Lokal sikkerhetskopi kunne ikke lagres.')}}}
+function save(){cacheState();if(currentUser)queueSave()}
 function id(){return Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7)}
-function canDeleteRecords(){return!!(currentUser&&currentUser.role==='admin')}
+function isAdmin(){return!!(currentUser&&currentUser.role==='admin')}
 function empty(icon,title,copy){return'<div class="empty"><div style="font-size:23px">'+icon+'</div><b>'+title+'</b>'+copy+'</div>'}
 function heading(title,subtitle,action){return'<div class="heading"><div><h1>'+title+'</h1><p class="sub">'+subtitle+'</p></div>'+(action||'')+'</div>'}
 function cleaningEntry(group,weekly){
@@ -166,8 +192,7 @@ function cleaningEntry(group,weekly){
     label:weekly?'Ukentlig renhold':'Daglig renhold',
     detail:count+' · '+group.tasks.map(function(t){return t.title}).join(', '),
     progress:count,complete:group.tasks.length===group.total,
-    clock:group.startTime===group.endTime?group.startTime:group.startTime+'–'+group.endTime,
-    readOnly:true
+    clock:group.startTime===group.endTime?group.startTime:group.startTime+'–'+group.endTime
   };
 }
 function logEntry(source,x){
@@ -186,10 +211,10 @@ function logEntry(source,x){
       summary={kind:'Varemottak',label:x.product,detail:[x.condition,temperatureText(x.receivedTemp),x.supplier].filter(Boolean).join(' · ')};
       break;
     case 'controlLog':
-      summary={kind:'Kontroll',label:x.title,detail:x.frequency||'—',readOnly:true};
+      summary={kind:'Kontroll',label:x.title,detail:x.frequency||'—'};
       break;
   }
-  return Object.assign({},x,{source:source,clock:x.time||''},summary);
+  return Object.assign({},x,{source:source,record:x,clock:x.time||''},summary);
 }
 function entries(){
   var rows=[];
@@ -278,16 +303,24 @@ function recordChecklist(x){
         '<small>'+meta.filter(Boolean).join(' · ')+'</small>'+(task.note?'<div>'+esc(task.note)+'</div>':'')+'</div></li>';
     }).join('')+'</ul>';
 }
+var selectedRecord=null,recordSaving=false;
+var recordContent=document.getElementById('recordContent');
+var recordFooter=recordDialog.querySelector('.record-footer');
+
 function showRecord(x){
-  if(!x||!currentUser||recordDialog.open)return;
+  if(!x||!currentUser||recordSaving)return;
+  selectedRecord=x;
   var weekly=x.source==='weeklyCleaningLog';
   var time=x.source==='cooling'?(x.time||x.endTime):x.clock;
   document.getElementById('recordKind').textContent=x.tasks?'Renhold':x.kind;
   document.getElementById('recordTitle').textContent=x.label||x.kind;
   document.getElementById('recordDate').innerHTML=(weekly?'Uke fra ':'')+dateText(x.date)+
     (!weekly&&time?' · kl. '+esc(time):'');
-  document.getElementById('recordContent').innerHTML=x.tasks?recordChecklist(x):recordFields(x);
-  recordDialog.showModal();
+  recordContent.innerHTML=x.tasks?recordChecklist(x):recordFields(x);
+  recordFooter.innerHTML='<button type="button" class="'+(isAdmin()?'btn':'primary')+'" data-close-record>Lukk</button>'+
+    (isAdmin()?'<button type="button" class="primary" data-edit-record><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg>Rediger</button>':'');
+  if(!recordDialog.open)recordDialog.showModal();
+  else recordFooter.querySelector('button').focus();
   recordDialog.querySelector('.record-scroll').scrollTop=0;
 }
 view.addEventListener('click',function(e){
@@ -296,8 +329,239 @@ view.addEventListener('click',function(e){
   showRecord(displayedRecords[Number(row.dataset.record)]);
 });
 recordDialog.addEventListener('click',function(e){
-  if(e.target===recordDialog||e.target.closest('[data-close-record]'))recordDialog.close();
+  if(recordSaving)return;
+  if(e.target.closest('[data-edit-record]'))return editRecord();
+  if(e.target.closest('[data-cancel-edit]'))return showRecord(selectedRecord);
+  if(e.target.closest('[data-close-record]')||(e.target===recordDialog&&!document.getElementById('recordEdit')))recordDialog.close();
 });
+recordDialog.addEventListener('cancel',function(e){if(recordSaving)e.preventDefault()});
+recordDialog.addEventListener('close',function(){
+  selectedRecord=null;
+  recordContent.replaceChildren();
+  recordFooter.replaceChildren();
+});
+// Reuse the registration fields, but keep changes separate from the shared state until the server accepts them.
+var editTypes={temps:'temp',cooling:'cooling',receipts:'receipt',deviations:'deviation',controlLog:'control'};
+
+function editField(name,label,type,value){
+  var v=esc(value);
+  return '<div class="field'+(type==='textarea'?' full':'')+'"><label for="edit-'+name+'">'+label+'</label>'+
+    (type==='textarea'?'<textarea id="edit-'+name+'" name="'+name+'">'+v+'</textarea>':
+      '<input id="edit-'+name+'" name="'+name+'" type="'+type+'" value="'+v+'"'+(type==='date'?' required':'')+'>')+'</div>';
+}
+function editRecord(){
+  if(!isAdmin()||!selectedRecord||recordSaving)return;
+  var x=selectedRecord;
+  document.getElementById('recordKind').textContent='Rediger · '+x.kind;
+  recordContent.innerHTML='<form id="recordEdit" autocomplete="off"></form>';
+  var editor=document.getElementById('recordEdit');
+  if(x.tasks){
+    buildCleaningEditor(editor,x);
+  }else{
+    var row=x.record;
+    editor.innerHTML=fields[editTypes[x.source]].html;
+    var extra='';
+    if(x.source==='deviations'){
+      extra='<div class="field"><label for="edit-status">Status</label><select id="edit-status" name="status">'+
+        '<option value="open">Åpent</option><option value="closed">Lukket</option></select></div>';
+    }
+    if(x.source==='cooling')extra=editField('time','Registrert kl.','time');
+    if(x.source==='controlLog'){
+      extra=editField('date','Dato','date')+editField('time','Klokkeslett','time')+
+        editField('responsible','Ansvarlig','text')+editField('note','Notat','textarea');
+    }
+    editor.querySelector('.form-grid').insertAdjacentHTML('beforeend',extra);
+    Array.from(editor.elements).forEach(function(input){
+      var name=input.name,value=row[name]==null?'':String(row[name]);
+      if(input.tagName==='SELECT'&&!Array.from(input.options).some(function(o){return o.value===value})){
+        if(name==='place')value='__other';
+        else input.add(new Option(value||'Ikke angitt',value));
+      }
+      input.value=value;
+    });
+    if(x.source==='temps'){
+      var place=editor.elements.namedItem('place'),other=editor.elements.namedItem('otherPlace');
+      if(!row.period)editor.elements.namedItem('period').required=false;
+      function syncPlace(){
+        other.hidden=place.value!=='__other';
+        other.required=!other.hidden;
+      }
+      syncPlace();
+      if(!other.hidden)other.value=row.place;
+      place.addEventListener('change',function(){syncPlace();if(!other.hidden)other.focus()});
+    }
+  }
+  recordFooter.innerHTML='<p class="edit-error" role="alert"></p>'+
+    '<button class="btn" type="button" data-cancel-edit>Avbryt</button>'+
+    '<button class="primary" type="submit" form="recordEdit">Lagre endringer</button>';
+  editor.addEventListener('submit',saveRecordEdit);
+  recordDialog.querySelector('.record-scroll').scrollTop=0;
+  recordDialog.querySelector('.record-scroll').focus({preventScroll:true});
+}
+
+function cleaningContext(x){
+  var weekly=x.source==='weeklyCleaningLog';
+  return {weekly:weekly,list:weekly?'weeklyCleaning':'cleaning',link:weekly?'weeklyCleaningId':'cleaningId',period:weekly?'week':'date'};
+}
+function cleaningOptions(x){
+  var ctx=cleaningContext(x);
+  var options=x.tasks.map(function(task){return {task:task,existing:true}});
+  state[ctx.list].forEach(function(item){
+    if(x.tasks.some(function(task){return task[ctx.link]!=null?task[ctx.link]===item.id:task.title===item.title}))return;
+    var task={title:item.title,area:item.area,date:ctx.weekly&&x.date===weekStart()?today():x.date};
+    task[ctx.link]=item.id;
+    options.push({task:task,existing:false});
+  });
+  return options;
+}
+function buildCleaningEditor(editor,x){
+  var ctx=cleaningContext(x),options=cleaningOptions(x);
+  editor.innerHTML='<p class="edit-hint">Kryss av for utførte oppgaver. Endringene gjelder bare denne registreringen, ikke den faste renholdsplanen.</p>'+
+    (ctx.weekly?'':editField('date','Dato for renhold','date',x.date))+
+    options.map(function(option,index){
+      var t=option.task,p='task'+index+'-';
+      return '<div class="edit-task"><label class="task-label"><input type="checkbox" name="'+p+'done"'+(option.existing?' checked':'')+'>'+
+        '<span>'+esc(t.title)+'</span></label><div class="task-fields"'+(option.existing?'':' hidden')+'><div class="form-grid">'+
+        (ctx.weekly?editField(p+'date','Dato','date',t.date):'')+editField(p+'time','Klokkeslett','time',t.time)+
+        editField(p+'responsible','Utført av','text',t.responsible)+'</div>'+
+        '<details><summary>Oppgave, område og notat</summary><div class="form-grid">'+
+        editField(p+'title','Oppgave','text',t.title)+editField(p+'area','Område','text',t.area)+
+        editField(p+'note','Notat','textarea',t.note)+'</div></details></div></div>';
+    }).join('');
+  editor.addEventListener('change',function(e){
+    if(e.target.type==='checkbox'){
+      var panel=e.target.closest('.edit-task').querySelector('.task-fields');
+      panel.hidden=!e.target.checked;
+      panel.querySelectorAll('input,textarea').forEach(function(input){input.disabled=panel.hidden});
+    }
+  });
+}
+
+function updateMark(items,link,period,original,next){
+  var item=items.find(function(c){return original[link]!=null?c.id===original[link]:c.title===original.title});
+  if(!item)return; // The original template may have been removed since the check was made.
+  var i=item.marks.findIndex(function(m){return m[period]===original[period]});
+  if(!next){
+    if(i>=0)item.marks.splice(i,1);
+    return;
+  }
+  if(item.marks.some(function(m,j){return i!==j&&m[period]===next[period]})){
+    throw new Error('Oppgaven er allerede registrert for denne perioden. Velg en annen dato.');
+  }
+  var mark=Object.assign({},item.marks[i],{date:next.date,time:next.time||''});
+  if(period==='week')mark.week=next.week;
+  if(i>=0)item.marks[i]=mark;
+  else item.marks.push(mark);
+}
+function editCleaning(draft,x,data){
+  var ctx=cleaningContext(x),options=cleaningOptions(x),rows=draft[x.source];
+  var saved=[],total=Math.max.apply(null,x.tasks.map(function(t){return Number(t.total)||0}))||options.length;
+  options.forEach(function(option,index){
+    var t=option.task,p='task'+index+'-',next=null;
+    if(data[p+'done']){
+      var date=ctx.weekly?data[p+'date']:data.date;
+      if(!date||!data[p+'title'].trim())throw new Error('Fyll ut dato og oppgavenavn for alle valgte oppgaver.');
+      next=Object.assign({},t,{date:date,time:data[p+'time'],title:data[p+'title'].trim(),area:data[p+'area'].trim(),
+        responsible:data[p+'responsible'].trim(),note:data[p+'note'].trim()});
+      if(ctx.weekly)next.week=weekStart(date);
+      if(!option.existing){next.id=id();next.total=Math.max(total,draft[ctx.list].length)}
+      saved.push(next);
+    }
+    if(option.existing||next)updateMark(draft[ctx.list],ctx.link,ctx.period,t,next);
+  });
+  if(!saved.length)throw new Error('Velg minst én oppgave. Bruk «Slett» i historikken for å fjerne hele registreringen.');
+  var remaining=rows.filter(function(_,i){return !x.tasks.includes(state[x.source][i])});
+  if(saved.some(function(t){return remaining.some(function(other){return other[ctx.period]===t[ctx.period]})})){
+    throw new Error('Det finnes allerede en registrering for den valgte perioden. Velg en annen dato.');
+  }
+  saved.forEach(function(task){task.total=Math.max(Number(task.total)||total,saved.length)});
+  draft[x.source]=remaining.concat(saved);
+}
+
+function editedState(x,data){
+  var draft=structuredClone(state);
+  if(x.tasks){
+    editCleaning(draft,x,data);
+    return draft;
+  }
+  var original=x.record,index=state[x.source].indexOf(original);
+  if(index<0)throw new Error('Fant ikke registreringen. Last siden på nytt.');
+  if(x.source==='temps'){
+    if(data.place==='__other')data.place=data.otherPlace;
+    delete data.otherPlace;
+    if(data.min!==''&&data.max!==''&&Number(data.min)>Number(data.max))throw new Error('Nedre grense kan ikke være høyere enn øvre grense.');
+  }
+  for(var key of Object.keys(data)){
+    data[key]=data[key].trim();
+    if(['place','product','title','description'].includes(key)&&!data[key])throw new Error('Fyll ut alle obligatoriske felt.');
+  }
+  var next=Object.assign(draft[x.source][index],data);
+  if(x.source==='cooling')next.duration=duration(next.startTime,next.endTime);
+  if(x.source==='controlLog'){
+    if(draft.controlLog.some(function(row,i){return i!==index&&row.controlId===next.controlId&&row.date===next.date})){
+      throw new Error('Kontrollpunktet er allerede registrert på denne datoen.');
+    }
+    updateMark(draft.controls,'controlId','date',original,next);
+    var c=draft.controls.find(function(item){return item.id===original.controlId});
+    if(c&&next.date===today())c.note=next.note;
+  }
+  return draft;
+}
+
+function redrawAfterEdit(){
+  var search=document.getElementById('historySearch'),month=document.getElementById('historyMonth');
+  var query=search&&search.value,selectedMonth=month&&month.value;
+  render(view.dataset.currentPage);
+  if(search){
+    var input=document.getElementById('historySearch');
+    input.value=query;
+    if(query)input.dispatchEvent(new Event('input',{bubbles:true}));
+    document.getElementById('historyMonth').value=selectedMonth;
+  }
+}
+async function saveRecordEdit(e){
+  e.preventDefault();
+  if(!isAdmin()||!selectedRecord||recordSaving)return;
+  var errorNode=recordFooter.querySelector('.edit-error');
+  errorNode.textContent='';
+  if(syncRunning||saveTimer||syncRetryTimer){
+    errorNode.textContent='Vent til andre registreringer er synkronisert, og prøv igjen.';
+    return;
+  }
+  var editor=e.currentTarget,draft;
+  try{
+    draft=editedState(selectedRecord,Object.fromEntries(new FormData(editor)));
+  }catch(error){errorNode.textContent=error.message;return}
+  var saveButton=recordFooter.querySelector('[type=submit]');
+  recordSaving=true;
+  editor.inert=true;
+  recordDialog.querySelectorAll('button').forEach(function(b){b.disabled=true});
+  saveButton.textContent='Lagrer…';
+  try{
+    var response=await apiRequest('/api/data',{method:'PUT',body:{intent:'edit-history',expectedRevision:serverRevision,state:draft}});
+    if(!response.ok||!Number.isInteger(response.revision))throw new Error('Ugyldig svar fra serveren.');
+    serverRevision=response.revision;
+  }catch(error){
+    if(error.status===401){currentUser=null;showAuth('login','Økten er utløpt. Logg inn igjen.');return}
+    errorNode.textContent=error.status===409?'En annen enhet har lagret endringer. Last siden på nytt og rediger den nyeste versjonen.':
+      error.status===403?'Bare administrator kan redigere historikken.':
+      error.status===413?'Det er for mye data. Ta en sikkerhetskopi og kontakt administrator.':
+      'Kunne ikke bekrefte lagring. Kontroller forbindelsen og prøv igjen.';
+    return;
+  }finally{
+    recordSaving=false;
+    editor.inert=false;
+    recordDialog.querySelectorAll('button').forEach(function(b){b.disabled=false});
+    saveButton.textContent='Lagre endringer';
+  }
+  state=draft;
+  cacheState();
+  updateSyncStatus('ok','Synkronisert med felles lagring');
+  recordDialog.close();
+  redrawAfterEdit();
+  showToast('Endringene er lagret');
+}
+
 function recentRow(x){
   var icons={
     'Temperatur':'M14 13.5V5a3 3 0 0 0-6 0v8.5a5 5 0 1 0 6 0Z M11 9v9 M17 6h3 M17 10h2',
@@ -317,7 +581,7 @@ function recentRow(x){
     '<span class="recent-meta">'+meta+'<span>'+date+'</span>'+(x.clock?'<span>kl. '+esc(x.clock)+'</span>':'')+'</span>'+
     '<span class="recent-value">'+value+'</span></button>';
 }
-function controlRow(c){var done=controlDone(c);return'<div class="control-row"><button class="check '+(done?'done':'')+'"'+(done&&!canDeleteRecords()?' disabled':'')+' data-action="toggle-control" data-id="'+esc(c.id)+'" aria-label="'+(done?'Marker på nytt':'Marker utført')+'">'+(done?'✓':'')+'</button><div class="control-copy"><div class="control-name">'+esc(c.title)+'</div><div class="small">'+esc(c.frequency)+(done?' · Utført i dag':'')+'</div></div></div>'}
+function controlRow(c){var done=controlDone(c);return'<div class="control-row"><button class="check '+(done?'done':'')+'"'+(done&&!isAdmin()?' disabled':'')+' data-action="toggle-control" data-id="'+esc(c.id)+'" aria-label="'+(done?'Marker på nytt':'Marker utført')+'">'+(done?'✓':'')+'</button><div class="control-copy"><div class="control-name">'+esc(c.title)+'</div><div class="small">'+esc(c.frequency)+(done?' · Utført i dag':'')+'</div></div></div>'}
 function dashboard(){var open=state.deviations.filter(function(x){return x.status!=='closed'}).length,done=state.controls.filter(controlDone).length,tc=state.temps.filter(function(x){return x.date===today()}).length,cc=state.cooling.filter(function(x){return x.date===today()}).length,recent=entries().slice(0,5),pending=state.controls.filter(function(x){return!controlDone(x)}).slice(0,4);
 var recentHtml=recent.length?recent.map(recentRow).join(''):empty('▤','Ingen registreringer ennå','Legg inn dagens første måling eller kontroll.');
 return heading('God dag 👋','Her får du oversikt over dagens internkontroll og matsikkerhet.','<span class="pill gray">'+new Date().toLocaleDateString('nb-NO',{day:'numeric',month:'long'})+'</span>')+
@@ -327,19 +591,19 @@ return heading('God dag 👋','Her får du oversikt over dagens internkontroll o
 function tempTable(){if(!state.temps.length)return empty('℃','Ingen temperaturmålinger','Trykk «Registrer temperatur» for å legge inn en måling.');var rows=state.temps.slice().sort(function(a,b){return(b.date+b.time).localeCompare(a.date+a.time)}).map(function(x){var status='Ikke vurdert',cls='gray';if(x.min!==''&&x.max!==''){if(Number(x.value)>=Number(x.min)&&Number(x.value)<=Number(x.max)){status='Innenfor grense';cls='green'}else{status='Følg opp';cls='amber'}}var entry=logEntry('temps',x);return'<tr '+recordTarget(entry)+'><td>'+dateText(x.date)+'<div class="small">'+esc(x.time)+'</div></td><td><b>'+esc(x.place)+'</b></td><td>'+esc(x.period||'Ikke angitt')+'</td><td><b>'+esc(x.value)+' °C</b></td><td>'+(x.min!==''&&x.max!==''?esc(x.min)+' til '+esc(x.max)+' °C':'—')+'</td><td><span class="pill '+cls+'">'+status+'</span></td><td>'+recordActions(entry)+'</td></tr>'}).join('');return'<div class="table-wrap"><table><thead><tr><th>Dato / tid</th><th>Utstyr / vare</th><th>Åpning / stenging</th><th>Måling</th><th>Grense</th><th>Vurdering</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'}
 function temperature(){return heading('Temperaturkontroll','Registrer temperaturer og sammenlign med grensene i virksomhetens rutiner.','<button class="primary" data-action="new-temp">＋ Registrer temperatur</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Kontrollgrenser kan variere etter produkt og rutine. Legg inn grensene dere bruker, så vises en enkel vurdering.</p>'+tempTable()+'</div>'}
 function cooling(){var body;if(!state.cooling.length)body=empty('◷','Ingen nedkjølingslogger','Opprett en logg når mat settes til nedkjøling.');else{body='<div class="table-wrap"><table><thead><tr><th>Dato</th><th>Produkt</th><th>Start</th><th>Slutt</th><th>Varighet</th><th>Ansvarlig</th><th></th></tr></thead><tbody>'+state.cooling.slice().sort(function(a,b){return b.date.localeCompare(a.date)}).map(function(x){var entry=logEntry('cooling',x);return'<tr '+recordTarget(entry)+'><td>'+dateText(x.date)+'</td><td><b>'+esc(x.product)+'</b></td><td>'+esc(x.startTemp)+' °C<div class="small">'+esc(x.startTime)+'</div></td><td>'+esc(x.endTemp)+' °C<div class="small">'+esc(x.endTime)+'</div></td><td>'+esc(x.duration||'—')+'</td><td>'+esc(x.responsible||'—')+'</td><td>'+recordActions(entry)+'</td></tr>'}).join('')+'</tbody></table></div>'}return heading('Nedkjølingslogg','Følg nedkjølingen fra start til slutt.','<button class="primary" data-action="new-cooling">＋ Ny nedkjølingslogg</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Registrer målinger og tider etter virksomhetens rutiner. Bruk notatfeltet til tiltak eller ekstra observasjoner.</p>'+body+'</div>'}
-function deviations(){var body;if(!state.deviations.length)body=empty('✓','Ingen avvik registrert','Hvis noe avviker fra rutinene, dokumenter det her.');else body=state.deviations.slice().sort(function(a,b){return b.date.localeCompare(a.date)}).map(function(x){return'<div class="activity" '+recordTarget(logEntry('deviations',x))+'><div class="bubble">!</div><div class="act-main"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><div class="act-title">'+esc(x.title)+'</div><span class="pill '+(x.status==='closed'?'green':'amber')+'">'+(x.status==='closed'?'Lukket':'Åpent')+'</span></div><div class="act-meta">'+dateText(x.date)+' · '+esc(x.category)+' · '+esc(x.responsible||'Ikke angitt')+'</div><div style="font-size:11px;color:#53645a;margin-top:7px;line-height:1.5">'+esc(x.description)+'</div>'+(x.action?'<div style="font-size:11px;margin-top:5px"><b>Tiltak:</b> '+esc(x.action)+'</div>':'')+detailsButton()+'</div><div class="row-actions">'+(x.status!=='closed'?'<button class="mini" data-action="close-deviation" data-id="'+esc(x.id)+'">Lukk avvik</button>':'')+'<button class="mini red" data-action="delete-entry" data-kind="deviations" data-id="'+esc(x.id)+'">Slett</button></div></div>'}).join('');return heading('Avvikshåndtering','Dokumenter hva som skjedde, tiltak og videre oppfølging.','<button class="primary" data-action="new-deviation">＋ Registrer avvik</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Bruk avviksloggen sammen med virksomhetens HACCP-rutiner. Registrer korrigerende tiltak.</p>'+body+'</div>'}
-function controls(){var body=state.controls.map(function(c){var done=controlDone(c),latest=c.marks.slice().sort(function(a,b){return(b.date+' '+(b.time||'')).localeCompare(a.date+' '+(a.time||''))})[0];return'<article class="card"><div class="card-top"><div><h3>'+esc(c.title)+'</h3><p>'+esc(c.frequency)+(done?' · Utført i dag':latest?' · Sist utført '+dateText(latest.date):' · Ikke markert ennå')+'</p></div><button class="mini red" data-action="delete-control" data-id="'+esc(c.id)+'">Slett</button></div><div class="card-actions"><span class="pill '+(done?'green':'gray')+'">'+(done?'✓ Utført i dag':'Venter')+'</span><button class="btn" style="min-height:32px;padding:6px 9px;font-size:11px"'+(done&&!canDeleteRecords()?' disabled':'')+' data-action="toggle-control" data-id="'+esc(c.id)+'">'+(done?'Fjern dagens markering':'Marker utført')+'</button></div><label class="small" style="display:block;margin-top:10px">Notater<textarea data-note-id="'+esc(c.id)+'" placeholder="Skriv ekstra informasjon her" style="display:block;width:100%;min-height:58px;margin-top:5px;border:1px solid #dfe6df;border-radius:9px;padding:8px;font:inherit;font-size:11px;resize:vertical">'+esc(c.note||'')+'</textarea></label></article>'}).join('');return heading('Tilpassede kontroller','Juster kontrollpunktene så de passer til deres drift.','<button class="primary" data-action="new-control">＋ Legg til kontroll</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Forslagene er startpunkter. Tilpass navn og hyppighet til virksomhetens egne rutiner.</p><div class="cards">'+body+'</div>'+(state.controls.length?'':empty('✓','Ingen kontrollpunkter','Legg til et punkt fra rutinene deres.'))+'<div class="note"><b>Husk:</b> Legg inn virksomhetens faktiske kontrollpunkter og frekvenser.</div></div>'+controlHistory()}
+function deviations(){var body;if(!state.deviations.length)body=empty('✓','Ingen avvik registrert','Hvis noe avviker fra rutinene, dokumenter det her.');else body=state.deviations.slice().sort(function(a,b){return b.date.localeCompare(a.date)}).map(function(x){return'<div class="activity" '+recordTarget(logEntry('deviations',x))+'><div class="bubble">!</div><div class="act-main"><div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><div class="act-title">'+esc(x.title)+'</div><span class="pill '+(x.status==='closed'?'green':'amber')+'">'+(x.status==='closed'?'Lukket':'Åpent')+'</span></div><div class="act-meta">'+dateText(x.date)+' · '+esc(x.category)+' · '+esc(x.responsible||'Ikke angitt')+'</div><div style="font-size:11px;color:#53645a;margin-top:7px;line-height:1.5">'+esc(x.description)+'</div>'+(x.action?'<div style="font-size:11px;margin-top:5px"><b>Tiltak:</b> '+esc(x.action)+'</div>':'')+detailsButton()+'</div><div class="row-actions">'+(isAdmin()&&x.status!=='closed'?'<button class="mini" data-action="close-deviation" data-id="'+esc(x.id)+'">Lukk avvik</button>':'')+'<button class="mini red" data-action="delete-entry" data-kind="deviations" data-id="'+esc(x.id)+'">Slett</button></div></div>'}).join('');return heading('Avvikshåndtering','Dokumenter hva som skjedde, tiltak og videre oppfølging.','<button class="primary" data-action="new-deviation">＋ Registrer avvik</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Bruk avviksloggen sammen med virksomhetens HACCP-rutiner. Registrer korrigerende tiltak.</p>'+body+'</div>'}
+function controls(){var body=state.controls.map(function(c){var done=controlDone(c),latest=c.marks.slice().sort(function(a,b){return(b.date+' '+(b.time||'')).localeCompare(a.date+' '+(a.time||''))})[0];return'<article class="card"><div class="card-top"><div><h3>'+esc(c.title)+'</h3><p>'+esc(c.frequency)+(done?' · Utført i dag':latest?' · Sist utført '+dateText(latest.date):' · Ikke markert ennå')+'</p></div><button class="mini red" data-action="delete-control" data-id="'+esc(c.id)+'">Slett</button></div><div class="card-actions"><span class="pill '+(done?'green':'gray')+'">'+(done?'✓ Utført i dag':'Venter')+'</span><button class="btn" style="min-height:32px;padding:6px 9px;font-size:11px"'+(done&&!isAdmin()?' disabled':'')+' data-action="toggle-control" data-id="'+esc(c.id)+'">'+(done?'Fjern dagens markering':'Marker utført')+'</button></div><label class="small" style="display:block;margin-top:10px">Notater<textarea '+(done&&!isAdmin()?'readonly ':'')+'data-note-id="'+esc(c.id)+'" placeholder="Skriv ekstra informasjon her" style="display:block;width:100%;min-height:58px;margin-top:5px;border:1px solid #dfe6df;border-radius:9px;padding:8px;font:inherit;font-size:11px;resize:vertical">'+esc(c.note||'')+'</textarea></label></article>'}).join('');return heading('Tilpassede kontroller','Juster kontrollpunktene så de passer til deres drift.','<button class="primary" data-action="new-control">＋ Legg til kontroll</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Forslagene er startpunkter. Tilpass navn og hyppighet til virksomhetens egne rutiner.</p><div class="cards">'+body+'</div>'+(state.controls.length?'':empty('✓','Ingen kontrollpunkter','Legg til et punkt fra rutinene deres.'))+'<div class="note"><b>Husk:</b> Legg inn virksomhetens faktiske kontrollpunkter og frekvenser.</div></div>'+controlHistory()}
 function controlHistory(){var rows=state.controlLog.slice().sort(function(a,b){return(b.date+' '+(b.time||'')).localeCompare(a.date+' '+(a.time||''))}),body=rows.length?'<div class="table-wrap"><table><thead><tr><th>Dato</th><th>Klokkeslett</th><th>Kontrollpunkt</th><th>Hyppighet</th><th></th></tr></thead><tbody>'+rows.map(function(x){var entry=logEntry('controlLog',x);return'<tr '+recordTarget(entry)+'><td>'+dateText(x.date)+'</td><td>'+esc(x.time||'—')+'</td><td><b>'+esc(x.title)+'</b></td><td>'+esc(x.frequency||'—')+'</td><td>'+recordActions(entry)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('▤','Ingen tidligere avkrysninger','Når kontrollpunkter krysses av, lagres dato og klokkeslett her.');return'<div class="panel" style="margin-top:13px"><div class="panel-head"><h2>Historikk over kontroller</h2><span class="pill gray">'+rows.length+' registreringer</span></div>'+body+'</div>'}
 function receipts(){var rows=state.receipts.slice().sort(function(a,b){return(b.date+' '+b.time).localeCompare(a.date+' '+a.time)}),body=rows.length?'<div class="table-wrap"><table style="min-width:850px"><thead><tr><th>Dato / tid</th><th>Vare</th><th>Leverandør</th><th>Mengde</th><th>Temp.</th><th>Vurdering</th><th>Ansvarlig / notat</th><th></th></tr></thead><tbody>'+rows.map(function(x){var cls=x.condition==='Avvist'?'amber':x.condition==='Godkjent med tiltak'?'amber':'green';var entry=logEntry('receipts',x);return'<tr '+recordTarget(entry)+'><td>'+dateText(x.date)+'<div class="small">'+esc(x.time||'')+'</div></td><td><b>'+esc(x.product)+'</b><div class="small">'+(x.batch?'Lot/parti: '+esc(x.batch):'')+(x.bestBefore?' · Dato: '+dateText(x.bestBefore):'')+'</div></td><td>'+esc(x.supplier||'—')+'</td><td>'+esc(x.quantity||'—')+'</td><td>'+(x.receivedTemp!==''?esc(x.receivedTemp)+' °C':'—')+'</td><td><span class="pill '+cls+'">'+esc(x.condition)+'</span></td><td>'+esc(x.responsible||'—')+(x.note?'<div class="small">'+esc(x.note)+'</div>':'')+'</td><td>'+recordActions(entry)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('📦','Ingen varemottak registrert','Registrer leveranser av ferskvarer og andre varer her.');return heading('Varemottak','Loggfør varer som kommer inn, med temperatur og vurdering etter egne rutiner.','<button class="primary" data-action="new-receipt">＋ Registrer varemottak</button>')+'<div class="panel"><p class="sub" style="margin:0 0 13px">Registrer én vare eller varegruppe per linje. Appen bruker ingen standardgrense for mottakstemperatur; vurder etter virksomhetens rutiner.</p>'+body+'</div>'}
 function cleaning(){return heading('Renhold','Separate sjekklister for daglig og ukentlig renhold.')+cleaningChecklist(state.cleaning,'daily')+cleaningHistory()+cleaningChecklist(state.weeklyCleaning,'weekly')+weeklyCleaningHistory()}
-function cleaningChecklist(items,period){var weekly=period==='weekly',periodKey=weekly?weekStart():today(),done=items.filter(function(x){return x.marks.some(function(m){return weekly?m.week===periodKey:m.date===periodKey})}).length,body=items.map(function(x){var mark=x.marks.find(function(m){return weekly?m.week===periodKey:m.date===periodKey}),latest=x.marks.slice().sort(function(a,b){return((weekly?b.week||b.date:b.date)+' '+(b.time||'')).localeCompare((weekly?a.week||a.date:a.date)+' '+(a.time||''))})[0],label=weekly?'denne uken':'i dag';return'<div class="clean-row"><button class="check clean-check '+(mark?'done':'')+'"'+(mark&&!canDeleteRecords()?' disabled':'')+' data-action="'+(weekly?'toggle-weekly-cleaning':'toggle-cleaning')+'" data-id="'+esc(x.id)+'" aria-label="'+(mark?'Fjern markering for ':'Marker utført: ')+esc(x.title)+'" aria-pressed="'+(mark?'true':'false')+'">'+(mark?'✓':'')+'</button><div class="clean-copy"><div class="clean-title">'+esc(x.title)+'</div><div class="clean-area">'+esc(x.area||'')+(mark?' · Utført '+label+(mark.time?' kl. '+esc(mark.time):''):latest?' · Sist utført '+dateText(latest.date):' · Ikke krysset av '+label)+'</div></div><button class="mini red clean-delete" data-action="'+(weekly?'delete-weekly-cleaning':'delete-cleaning')+'" data-id="'+esc(x.id)+'" aria-label="Slett '+esc(x.title)+'">Slett</button></div>'}).join(''),title=weekly?'Ukentlig renhold':'Daglig renhold',periodText=weekly?'denne uken':'i dag';return'<section class="panel" style="margin-bottom:13px"><div class="panel-head"><h2>'+title+'</h2><span class="pill '+(done===items.length?'green':'gray')+'">'+done+' av '+items.length+' utført '+periodText+'</span></div>'+(body?'<div class="clean-list">'+body+'</div>':empty('✓','Ingen renholdsoppgaver','Legg til punkter fra virksomhetens renholdsplan.'))+'<div class="panel-head" style="margin:12px 0 0"><span class="small">'+(weekly?'Frekvensen er et forslag; følg deres renholdsplan og produsentens instruks.':'Tilpass punktene til virksomhetens daglige rutiner.')+'</span><button class="btn" data-action="'+(weekly?'new-weekly-cleaning':'new-cleaning')+'">＋ Legg til</button></div></section>'}
+function cleaningChecklist(items,period){var weekly=period==='weekly',periodKey=weekly?weekStart():today(),done=items.filter(function(x){return x.marks.some(function(m){return weekly?m.week===periodKey:m.date===periodKey})}).length,body=items.map(function(x){var mark=x.marks.find(function(m){return weekly?m.week===periodKey:m.date===periodKey}),latest=x.marks.slice().sort(function(a,b){return((weekly?b.week||b.date:b.date)+' '+(b.time||'')).localeCompare((weekly?a.week||a.date:a.date)+' '+(a.time||''))})[0],label=weekly?'denne uken':'i dag';return'<div class="clean-row"><button class="check clean-check '+(mark?'done':'')+'"'+(mark&&!isAdmin()?' disabled':'')+' data-action="'+(weekly?'toggle-weekly-cleaning':'toggle-cleaning')+'" data-id="'+esc(x.id)+'" aria-label="'+(mark?'Fjern markering for ':'Marker utført: ')+esc(x.title)+'" aria-pressed="'+(mark?'true':'false')+'">'+(mark?'✓':'')+'</button><div class="clean-copy"><div class="clean-title">'+esc(x.title)+'</div><div class="clean-area">'+esc(x.area||'')+(mark?' · Utført '+label+(mark.time?' kl. '+esc(mark.time):''):latest?' · Sist utført '+dateText(latest.date):' · Ikke krysset av '+label)+'</div></div><button class="mini red clean-delete" data-action="'+(weekly?'delete-weekly-cleaning':'delete-cleaning')+'" data-id="'+esc(x.id)+'" aria-label="Slett '+esc(x.title)+'">Slett</button></div>'}).join(''),title=weekly?'Ukentlig renhold':'Daglig renhold',periodText=weekly?'denne uken':'i dag';return'<section class="panel" style="margin-bottom:13px"><div class="panel-head"><h2>'+title+'</h2><span class="pill '+(done===items.length?'green':'gray')+'">'+done+' av '+items.length+' utført '+periodText+'</span></div>'+(body?'<div class="clean-list">'+body+'</div>':empty('✓','Ingen renholdsoppgaver','Legg til punkter fra virksomhetens renholdsplan.'))+'<div class="panel-head" style="margin:12px 0 0"><span class="small">'+(weekly?'Frekvensen er et forslag; følg deres renholdsplan og produsentens instruks.':'Tilpass punktene til virksomhetens daglige rutiner.')+'</span><button class="btn" data-action="'+(weekly?'new-weekly-cleaning':'new-cleaning')+'">＋ Legg til</button></div></section>'}
 function cleaningDailyGroups(){var grouped={};state.cleaningLog.forEach(function(x){var g=grouped[x.date]||(grouped[x.date]={date:x.date,total:0,tasks:[],startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.cleaning.length);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});return Object.keys(grouped).map(function(k){return grouped[k]}).sort(function(a,b){return b.date.localeCompare(a.date)})}
 function weeklyCleaningGroups(){var grouped={};state.weeklyCleaningLog.forEach(function(x){var wk=x.week||weekStart(),g=grouped[wk]||(grouped[wk]={week:wk,total:0,tasks:[],startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.weeklyCleaning.length);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});return Object.keys(grouped).map(function(k){return grouped[k]}).sort(function(a,b){return b.week.localeCompare(a.week)})}
 function cleaningHistory(){var groups=cleaningDailyGroups(),body=groups.length?'<div class="table-wrap"><table><thead><tr><th>Dato</th><th>Tid</th><th>Utført</th><th>Oppgaver som ble krysset av</th><th></th></tr></thead><tbody>'+groups.map(function(g){var entry=cleaningEntry(g,false);return'<tr '+recordTarget(entry)+'><td>'+dateText(g.date)+'</td><td>'+esc(g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime)+'</td><td>'+g.tasks.length+' av '+g.total+'</td><td><div class="history-preview">'+g.tasks.map(function(x){return esc(x.title)}).join(' · ')+'</div></td><td>'+recordActions(entry)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('▤','Ingen tidligere avkrysninger','Når daglige oppgaver krysses av, lagres dato og klokkeslett her.');return'<div class="panel" style="margin:0 0 13px"><div class="panel-head"><h2>Historikk over daglig renhold</h2><span class="pill gray">'+groups.length+' dager</span></div>'+body+'</div>'}
 function weeklyCleaningHistory(){var groups=weeklyCleaningGroups(),body=groups.length?'<div class="table-wrap"><table><thead><tr><th>Uke fra</th><th>Tid</th><th>Utført</th><th>Oppgaver som ble krysset av</th><th></th></tr></thead><tbody>'+groups.map(function(g){var entry=cleaningEntry(g,true);return'<tr '+recordTarget(entry)+'><td>'+dateText(g.week)+'</td><td>'+esc(g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime)+'</td><td>'+g.tasks.length+' av '+g.total+'</td><td><div class="history-preview">'+g.tasks.map(function(x){return esc(x.title)}).join(' · ')+'</div></td><td>'+recordActions(entry)+'</td></tr>'}).join('')+'</tbody></table></div>':empty('▤','Ingen ukentlig historikk ennå','Ukentlige avkrysninger lagres separat fra den daglige listen.');return'<div class="panel" style="margin:0 0 13px"><div class="panel-head"><h2>Historikk over ukentlig renhold</h2><span class="pill gray">'+groups.length+' uker</span></div>'+body+'</div>'}
 function recordActions(x){
     var action=x.source==='cleaningLog'?'delete-cleaning-history':x.source==='weeklyCleaningLog'?'delete-weekly-cleaning-history':'delete-entry';
-    var remove=canDeleteRecords()?'<button class="mini red" data-action="'+action+'" data-kind="'+x.source+'" data-id="'+esc(x.tasks?x.date:x.id)+'">Slett</button>':'';
+    var remove=isAdmin()?'<button class="mini red" data-action="'+action+'" data-kind="'+x.source+'" data-id="'+esc(x.tasks?x.date:x.id)+'">Slett</button>':'';
     return '<div class="record-actions">'+detailsButton()+remove+'</div>';
 }
 function historyTable(rows,filtered){
@@ -362,24 +626,25 @@ function historyTable(rows,filtered){
 function historyCount(n){return n+(n===1?' registrering':' registreringer')}
 function history(){
   var rows=entries();
-  return heading('Historikk','Velg en registrering for å se alle detaljer og notater.')+
+  return heading('Historikk',isAdmin()?'Velg en registrering for å se detaljer eller redigere den.':'Velg en registrering for å se alle detaljer og notater.')+
     '<div class="panel"><div class="toolbar"><input class="search" id="historySearch" placeholder="Søk i historikken…" aria-label="Søk i historikken">'+
     '<span id="historyCount" class="small" aria-live="polite">'+historyCount(rows.length)+'</span></div>'+
     '<div id="historyTable">'+historyTable(rows)+'</div><div class="history-export"><label for="historyMonth">Velg måned til PDF<input id="historyMonth" type="month" value="'+today().slice(0,7)+'"></label><button class="primary" type="button" data-action="monthly-history-pdf">⇩ Last ned månedsrapport (PDF)</button></div><p class="history-export-note">Et utskriftsvindu åpnes. Velg «Lagre som PDF» for å lagre måneden som fil.</p></div>'}
+function taskReport(task){return [task.title,task.area,task.time,task.responsible,task.note].filter(Boolean).join(' – ')}
 function monthlyHistoryRows(month){var rows=[];function add(date,time,kind,title,details,responsible){rows.push({date:date||'',time:time||'',kind:kind,title:title||'—',details:details.filter(Boolean),responsible:responsible||''})}function hasMonth(date){return String(date||'').slice(0,7)===month}function hasValue(value){return value!==undefined&&value!==null&&String(value).trim()!==''}
 state.temps.filter(function(x){return hasMonth(x.date)}).forEach(function(x){var hasBounds=hasValue(x.min)&&hasValue(x.max),status=hasBounds?(Number(x.value)>=Number(x.min)&&Number(x.value)<=Number(x.max)?'Innenfor grense':'Følg opp'):'Ikke vurdert';add(x.date,x.time,'Temperatur',x.place,[x.period?'Kontroll: '+x.period:'','Målt: '+x.value+' °C',hasBounds?'Grense: '+x.min+'–'+x.max+' °C':'','Vurdering: '+status,x.note?'Notat: '+x.note:''],x.responsible)});
 state.cooling.filter(function(x){return hasMonth(x.date)}).forEach(function(x){add(x.date,x.endTime||x.time,'Nedkjøling',x.product,['Start: '+x.startTemp+' °C kl. '+(x.startTime||'—'),'Slutt: '+x.endTemp+' °C kl. '+(x.endTime||'—'),hasValue(x.duration)?'Varighet: '+x.duration:'',x.note?'Notat / tiltak: '+x.note:''],x.responsible)});
 state.deviations.filter(function(x){return hasMonth(x.date)}).forEach(function(x){add(x.date,x.time,'Avvik',x.title,['Kategori: '+(x.category||'—'),'Status: '+(x.status==='closed'?'Lukket':'Åpent'),x.description?'Hva skjedde: '+x.description:'',x.action?'Tiltak: '+x.action:''],x.responsible)});
 state.receipts.filter(function(x){return hasMonth(x.date)}).forEach(function(x){add(x.date,x.time,'Varemottak',x.product,[x.supplier?'Leverandør: '+x.supplier:'',x.quantity?'Mengde: '+x.quantity:'',x.batch?'Lot / parti: '+x.batch:'',x.bestBefore?'Best før: '+dateText(x.bestBefore):'',hasValue(x.receivedTemp)?'Mottakstemperatur: '+x.receivedTemp+' °C':'',x.condition?'Vurdering: '+x.condition:'',x.note?'Notat / tiltak: '+x.note:''],x.responsible)});
 state.controlLog.filter(function(x){return hasMonth(x.date)}).forEach(function(x){add(x.date,x.time,'Kontroll',x.title,['Hyppighet: '+(x.frequency||'—'),x.note?'Notat: '+x.note:''],x.responsible)});
-var daily={};state.cleaningLog.filter(function(x){return hasMonth(x.date)}).forEach(function(x){var g=daily[x.date]||(daily[x.date]={date:x.date,tasks:[],total:0,startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.cleaning.length);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});Object.keys(daily).forEach(function(key){var g=daily[key];add(g.date,g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime,'Renhold daglig',g.tasks.length+' av '+g.total+' oppgaver',[g.tasks.map(function(x){return x.title}).join(' · ')],'')});
-var weekly={};state.weeklyCleaningLog.filter(function(x){return hasMonth(x.date)}).forEach(function(x){var week=x.week||x.date,g=weekly[week]||(weekly[week]={week:week,tasks:[],total:0,dates:[],startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.weeklyCleaning.length);g.dates.push(x.date);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});Object.keys(weekly).forEach(function(key){var g=weekly[key],lastDate=g.dates.slice().sort().pop();add(lastDate,g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime,'Renhold ukentlig','Uke fra '+dateText(g.week),[g.tasks.length+' av '+g.total+' oppgaver registrert i måneden',g.tasks.map(function(x){return dateText(x.date)+': '+x.title}).join(' · ')],'')});
+var daily={};state.cleaningLog.filter(function(x){return hasMonth(x.date)}).forEach(function(x){var g=daily[x.date]||(daily[x.date]={date:x.date,tasks:[],total:0,startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.cleaning.length);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});Object.keys(daily).forEach(function(key){var g=daily[key];add(g.date,g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime,'Renhold daglig',g.tasks.length+' av '+g.total+' oppgaver',[g.tasks.map(taskReport).join(' · ')],'')});
+var weekly={};state.weeklyCleaningLog.filter(function(x){return hasMonth(x.date)}).forEach(function(x){var week=x.week||x.date,g=weekly[week]||(weekly[week]={week:week,tasks:[],total:0,dates:[],startTime:x.time||'',endTime:x.time||''});g.tasks.push(x);g.total=Math.max(g.total,Number(x.total)||state.weeklyCleaning.length);g.dates.push(x.date);if(x.time&&(!g.startTime||x.time<g.startTime))g.startTime=x.time;if(x.time&&(!g.endTime||x.time>g.endTime))g.endTime=x.time});Object.keys(weekly).forEach(function(key){var g=weekly[key],lastDate=g.dates.slice().sort().pop();add(lastDate,g.startTime===g.endTime?g.startTime:g.startTime+'–'+g.endTime,'Renhold ukentlig','Uke fra '+dateText(g.week),[g.tasks.length+' av '+g.total+' oppgaver registrert i måneden',g.tasks.map(function(x){return dateText(x.date)+': '+taskReport(x)}).join(' · ')],'')});
 return rows.sort(function(a,b){return(a.date+' '+a.time).localeCompare(b.date+' '+b.time)})}
 function monthlyHistoryReport(month){var rows=monthlyHistoryRows(month),monthDate=new Date(month+'-01T12:00:00'),monthLabel=monthDate.toLocaleDateString('nb-NO',{month:'long',year:'numeric'});monthLabel=monthLabel.charAt(0).toLocaleUpperCase('nb-NO')+monthLabel.slice(1);var body=rows.length?rows.map(function(x){return'<tr><td>'+esc(dateText(x.date))+'<span class="time">'+esc(x.time||'—')+'</span></td><td>'+esc(x.kind)+'</td><td><b>'+esc(x.title)+'</b></td><td>'+x.details.map(function(d){return esc(d)}).join('<br>')+'</td><td>'+esc(x.responsible||'—')+'</td></tr>'}).join(''):'<tr><td class="empty" colspan="5">Ingen registreringer for denne måneden.</td></tr>';return'<!doctype html><html lang="nb"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Siam Seni – Historikk '+esc(month)+'</title><style>@page{size:A4 portrait;margin:13mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#172b25;font-size:9pt;margin:0}.brand{font-size:11pt;font-weight:700;color:#176b52;letter-spacing:.04em}.subtitle{font-size:8pt;color:#65756c;margin-top:3px}h1{font-size:21pt;margin:17px 0 4px;letter-spacing:-.03em}.meta{font-size:8.5pt;color:#65756c;margin-bottom:15px}.rule{height:3px;background:#d6bd68;margin:0 0 13px}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}th{text-align:left;background:#edf3ee;color:#40544a;text-transform:uppercase;letter-spacing:.04em;font-size:7pt;padding:7px 6px;border-bottom:1px solid #dfe7df}td{vertical-align:top;padding:7px 6px;border-bottom:1px solid #e5eae5;font-size:8pt;line-height:1.4;overflow-wrap:anywhere}tr{break-inside:avoid}th:nth-child(1){width:13%}th:nth-child(2){width:14%}th:nth-child(3){width:19%}th:nth-child(4){width:39%}th:nth-child(5){width:15%}.time{display:block;color:#718078;font-size:7pt;margin-top:2px}.empty{text-align:center;padding:22px;color:#65756c}.foot{border-top:1px solid #dfe7df;margin-top:15px;padding-top:7px;color:#718078;font-size:7.5pt}@media screen{body{max-width:1100px;margin:26px auto;padding:0 24px}thead th{position:sticky;top:0}}</style></head><body><header><div class="brand">SIAM SENI</div><div class="subtitle">Internkontroll & matsikkerhet</div><h1>Historikk – '+esc(monthLabel)+'</h1><div class="meta">Månedsrapport · '+rows.length+' registreringer · Generert '+esc(new Date().toLocaleString('nb-NO'))+'</div><div class="rule"></div></header><table><thead><tr><th>Dato / tid</th><th>Type</th><th>Registrering</th><th>Detaljer</th><th>Ansvarlig</th></tr></thead><tbody>'+body+'</tbody></table><div class="foot">Siam Seni · Internkontroll & matsikkerhet · Månedsrapport '+esc(monthLabel)+'</div><script>window.addEventListener("load",function(){setTimeout(function(){window.print()},350)})<\/script></body></html>'}
 function downloadMonthlyHistoryPdf(){var input=document.getElementById('historyMonth'),month=input&&input.value;if(!/^\d{4}-\d{2}$/.test(month||'')){showToast('Velg en måned først');return}var report=window.open('','_blank');if(!report){showToast('Tillat popup-vindu for å opprette PDF');return}report.opener=null;report.document.open();report.document.write(monthlyHistoryReport(month));report.document.close()}
 function accounts(){var rows=userList.map(function(u){var label=u.active?'Aktiv':'Deaktivert',cls=u.active?'green':'gray';return'<tr><td><span class="account-name">'+esc(u.name)+'</span><div class="small">'+esc(u.username)+'</div></td><td>'+(u.role==='admin'?'Administrator':'Ansatt')+'</td><td><span class="pill '+cls+'">'+label+'</span></td><td><div class="account-actions">'+'<button class="mini" data-action="reset-user" data-id="'+u.id+'">Sett nytt passord</button>'+(u.role==='staff'?'<button class="mini '+(u.active?'red':'')+'" data-action="toggle-user" data-id="'+u.id+'">'+(u.active?'Deaktiver':'Aktiver')+'</button>':'')+'</div></td></tr>'}).join('');return heading('Brukerkontoer','Opprett egne kontoer for ansatte. De logger inn med brukernavn og passord, uten e-post.','<button class="primary" data-action="new-user">＋ Opprett ansatt</button>')+'<div class="panel"><div class="table-wrap"><table><thead><tr><th>Navn / brukernavn</th><th>Tilgang</th><th>Status</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="note">Ansatte bruker egne kontoer. Passord vises ikke her. Du kan sette et nytt passord eller deaktivere en konto når noen slutter.</div></div>'}
 var pages={dashboard:dashboard,temperature:temperature,receipts:receipts,cooling:cooling,deviations:deviations,controls:controls,cleaning:cleaning,history:history,accounts:accounts};
-function render(p){displayedRecords=[];p=p||'dashboard';if(p==='accounts'&&(!currentUser||currentUser.role!=='admin'))p='dashboard';document.querySelectorAll('.nav button').forEach(function(b){b.classList.toggle('active',b.dataset.page===p)});view.dataset.currentPage=p;view.innerHTML=(pages[p]||dashboard)();if(!canDeleteRecords())view.querySelectorAll('[data-action^="delete-"]').forEach(function(button){button.remove()})}
+function render(p){displayedRecords=[];p=p||'dashboard';if(p==='accounts'&&(!currentUser||currentUser.role!=='admin'))p='dashboard';document.querySelectorAll('.nav button').forEach(function(b){b.classList.toggle('active',b.dataset.page===p)});view.dataset.currentPage=p;view.innerHTML=(pages[p]||dashboard)();if(!isAdmin())view.querySelectorAll('[data-action^="delete-"]').forEach(function(button){button.remove()})}
 view.addEventListener('click',function(e){var button=e.target.closest('[data-action="monthly-history-pdf"]');if(button)downloadMonthlyHistoryPdf()});
 var fields={
 temp:{title:'Registrer temperatur',desc:'Fyll inn måling og eventuelle kontrollgrenser.',html:'<div class="form-grid"><div class="field full"><label for="place">Utstyr / vare</label><select id="place" name="place" required><option value="">Velg utstyr</option><option value="Kjøleskap 1">Kjøleskap 1</option><option value="Kjøleskap 2">Kjøleskap 2</option><option value="Kjøleskap 3">Kjøleskap 3</option><option value="Kjøleskap 4">Kjøleskap 4</option><option value="Fryser 1">Fryser 1</option><option value="Fryser 2">Fryser 2</option><option value="Oppvaskmaskin 1">Oppvaskmaskin 1</option><option value="Drikkekjøler 1">Drikkekjøler 1</option><option value="Drikkekjøler 2">Drikkekjøler 2</option><option value="Drikkekjøler 3">Drikkekjøler 3</option><option value="Drikkekjøler 4">Drikkekjøler 4</option><option value="__other">Annet utstyr / vare</option></select><input id="otherPlace" name="otherPlace" hidden placeholder="Skriv navn på utstyr eller vare"></div><div class="field"><label for="value">Målt temperatur (°C)</label><input id="value" name="value" type="number" step="0.1" required placeholder="0.0"></div><div class="field"><label for="period">Tidspunkt for kontroll</label><select id="period" name="period" required><option value="">Velg tidspunkt</option><option value="Åpning (morgen)">Åpning (morgen)</option><option value="Stenging">Stenging</option></select></div><div class="field"><label for="responsible">Ansvarlig</label><input id="responsible" name="responsible" placeholder="Navn"></div><div class="field"><label for="min">Nedre grense (°C)</label><input id="min" name="min" type="number" step="0.1" placeholder="Valgfritt"></div><div class="field"><label for="max">Øvre grense (°C)</label><input id="max" name="max" type="number" step="0.1" placeholder="Valgfritt"></div><div class="field"><label for="date">Dato</label><input id="date" name="date" type="date" required value="'+today()+'"></div><div class="field"><label for="time">Klokkeslett</label><input id="time" name="time" type="time" value="'+timeNow()+'"></div><div class="field full"><label for="note">Notat / ekstra informasjon</label><textarea id="note" name="note" placeholder="Skriv ekstra detaljer her"></textarea></div><div class="field full"><span class="hint">Bruk kontrollgrenser fra virksomhetens egne rutiner. Appen foreslår ingen standardtemperatur.</span></div></div>'},
@@ -394,11 +659,11 @@ fields.staff={title:'Opprett ansattkonto',desc:'Opprett et eget brukernavn og pa
 fields.resetPassword={title:'Sett nytt passord',desc:'Passordet endres for den valgte kontoen. Bruk minst 12 tegn.',html:'<div class="form-grid"><div class="field full"><label for="staffPassword">Nytt passord</label><input id="staffPassword" name="password" type="password" required minlength="12" autocomplete="new-password"><span class="hint">Minst 12 tegn, og ikke det samme som brukernavnet.</span></div><div class="field full"><label for="confirmStaffPassword">Gjenta nytt passord</label><input id="confirmStaffPassword" name="confirmPassword" type="password" required minlength="12" autocomplete="new-password"></div></div>'};
 fields.changePassword={title:'Bytt passord',desc:'Bruk et passord på minst 12 tegn som ikke er det samme som brukernavnet ditt.',html:'<div class="form-grid"><div class="field full"><label for="currentPassword">Nåværende passord</label><input id="currentPassword" name="currentPassword" type="password" required autocomplete="current-password"></div><div class="field full"><label for="newPassword">Nytt passord</label><input id="newPassword" name="newPassword" type="password" required minlength="12" autocomplete="new-password"></div><div class="field full"><label for="confirmPassword">Gjenta nytt passord</label><input id="confirmPassword" name="confirmPassword" type="password" required minlength="12" autocomplete="new-password"></div></div>'};
 function openModal(type){var c=fields[type];if(!c)return;document.getElementById('modalTitle').textContent=c.title;document.getElementById('modalDesc').textContent=c.desc;form.innerHTML=c.html+'<div class="form-actions"><button type="button" class="btn" id="cancelModal">Avbryt</button><button type="submit" class="primary">Lagre</button></div>';modal.dataset.type=type;if(type==='resetPassword')modal.dataset.userId=arguments[1]||'';if((type==='temp'||type==='cooling'||type==='deviation'||type==='receipt')){var responsible=form.querySelector('[name="responsible"]');if(responsible&&currentUser)responsible.value=currentUser.name}modal.classList.add('open');document.body.style.overflow='hidden';setTimeout(function(){form.querySelector('input,select,textarea').focus()},20)}
-function closeModal(){modal.classList.remove('open');document.body.style.overflow='';form.reset()}
+function closeModal(){modal.classList.remove('open');document.body.style.overflow='';form.replaceChildren()}
 function showToast(s){var t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(function(){t.classList.remove('show')},2200)}
 function duration(a,b){var aa=a.split(':').map(Number),bb=b.split(':').map(Number),m=bb[0]*60+bb[1]-aa[0]*60-aa[1];if(m<0)m+=1440;return Math.floor(m/60)+' t '+m%60+' min'}
 document.getElementById('todayLabel').textContent=new Date().toLocaleDateString('nb-NO',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-document.addEventListener('click',function(e){var p=e.target.closest('[data-page]');if(p){render(p.dataset.page);return}var b=e.target.closest('[data-action]');if(!b)return;var a=b.dataset.action,k=b.dataset.kind,i=b.dataset.id;if(a.indexOf('delete-')===0&&!canDeleteRecords()){showToast('Bare administrator kan slette historikk');return}if(a==='new-user')openModal('staff');if(a==='reset-user')openModal('resetPassword',i);if(a==='toggle-user')toggleUser(i);if(a==='new-temp')openModal('temp');if(a==='new-receipt')openModal('receipt');if(a==='new-cooling')openModal('cooling');if(a==='new-deviation')openModal('deviation');if(a==='new-control')openModal('control');if(a==='new-cleaning')openModal('cleaning');if(a==='new-weekly-cleaning')openModal('weeklyCleaning');if(a==='toggle-control'){var c=state.controls.find(function(x){return x.id===i});if(c){var ci=c.marks.findIndex(function(m){return m.date===today()});if(ci>=0){c.marks.splice(ci,1);state.controlLog=state.controlLog.filter(function(l){return!(l.controlId===c.id&&l.date===today())})}else{var cm={date:today(),time:timeNow()};c.marks.push(cm);state.controlLog.push({id:id(),controlId:c.id,title:c.title,frequency:c.frequency,note:c.note||'',date:cm.date,time:cm.time})}save();render(view.dataset.currentPage)}}if(a==='delete-control'){state.controls=state.controls.filter(function(x){return x.id!==i});save();render('controls');showToast('Kontrollpunkt slettet')}if(a==='toggle-cleaning'){var cl=state.cleaning.find(function(x){return x.id===i});if(cl){var mi=cl.marks.findIndex(function(m){return m.date===today()});if(mi>=0){cl.marks.splice(mi,1);state.cleaningLog=state.cleaningLog.filter(function(l){return!(l.cleaningId===cl.id&&l.date===today())})}else{var cm={date:today(),time:timeNow()};cl.marks.push(cm);state.cleaningLog.push({id:id(),cleaningId:cl.id,title:cl.title,area:cl.area,date:cm.date,time:cm.time,total:state.cleaning.length})}save();render('cleaning')}}if(a==='delete-cleaning'){state.cleaning=state.cleaning.filter(function(x){return x.id!==i});save();render('cleaning');showToast('Renholdsoppgave slettet')}if(a==='toggle-weekly-cleaning'){var wc=state.weeklyCleaning.find(function(x){return x.id===i});if(wc){var wk=weekStart(),wi=wc.marks.findIndex(function(m){return m.week===wk});if(wi>=0){wc.marks.splice(wi,1);state.weeklyCleaningLog=state.weeklyCleaningLog.filter(function(l){return!(l.weeklyCleaningId===wc.id&&l.week===wk)})}else{var wm={date:today(),time:timeNow(),week:wk};wc.marks.push(wm);state.weeklyCleaningLog.push({id:id(),weeklyCleaningId:wc.id,title:wc.title,area:wc.area,date:wm.date,time:wm.time,week:wk,total:state.weeklyCleaning.length})}save();render('cleaning')}}if(a==='delete-weekly-cleaning'){state.weeklyCleaning=state.weeklyCleaning.filter(function(x){return x.id!==i});save();render('cleaning');showToast('Ukentlig oppgave slettet')}if(a==='close-deviation'){var d=state.deviations.find(function(x){return x.id===i});if(d){d.status='closed';save();render('deviations');showToast('Avvik markert som lukket')}}if(a==='delete-cleaning-history'){state.cleaningLog=state.cleaningLog.filter(function(x){return x.date!==i});state.cleaning.forEach(function(c){c.marks=(c.marks||[]).filter(function(m){return m.date!==i})});save();render(view.dataset.currentPage);showToast('Daglig historikk slettet')}if(a==='delete-weekly-cleaning-history'){state.weeklyCleaningLog=state.weeklyCleaningLog.filter(function(x){return(x.week||weekStart())!==i});state.weeklyCleaning.forEach(function(c){c.marks=(c.marks||[]).filter(function(m){return m.week!==i})});save();render(view.dataset.currentPage);showToast('Ukentlig historikk slettet')}if(a==='delete-entry'&&state[k]){var deleted=state[k].find(function(x){return x.id===i});state[k]=state[k].filter(function(x){return x.id!==i});if(k==='controlLog'&&deleted)state.controls.forEach(function(c){var sameControl=deleted.controlId!=null?String(c.id)===String(deleted.controlId):c.title===deleted.title;if(sameControl)c.marks=(c.marks||[]).filter(function(m){return m.date!==deleted.date||(deleted.time&&m.time!==deleted.time)})});save();render(view.dataset.currentPage);showToast('Registrering slettet')}});
+document.addEventListener('click',function(e){var p=e.target.closest('[data-page]');if(p){render(p.dataset.page);return}var b=e.target.closest('[data-action]');if(!b)return;var a=b.dataset.action,k=b.dataset.kind,i=b.dataset.id;if(a.indexOf('delete-')===0&&!isAdmin()){showToast('Bare administrator kan slette historikk');return}if(a==='new-user')openModal('staff');if(a==='reset-user')openModal('resetPassword',i);if(a==='toggle-user')toggleUser(i);if(a==='new-temp')openModal('temp');if(a==='new-receipt')openModal('receipt');if(a==='new-cooling')openModal('cooling');if(a==='new-deviation')openModal('deviation');if(a==='new-control')openModal('control');if(a==='new-cleaning')openModal('cleaning');if(a==='new-weekly-cleaning')openModal('weeklyCleaning');if(a==='toggle-control'){var c=state.controls.find(function(x){return x.id===i});if(c){var ci=c.marks.findIndex(function(m){return m.date===today()});if(ci>=0){if(!isAdmin())return;c.marks.splice(ci,1);state.controlLog=state.controlLog.filter(function(l){return!(l.controlId===c.id&&l.date===today())})}else{var cm={date:today(),time:timeNow()};c.marks.push(cm);state.controlLog.push({id:id(),controlId:c.id,title:c.title,frequency:c.frequency,note:c.note||'',date:cm.date,time:cm.time})}save();render(view.dataset.currentPage)}}if(a==='delete-control'){state.controls=state.controls.filter(function(x){return x.id!==i});save();render('controls');showToast('Kontrollpunkt slettet')}if(a==='toggle-cleaning'){var cl=state.cleaning.find(function(x){return x.id===i});if(cl){var mi=cl.marks.findIndex(function(m){return m.date===today()});if(mi>=0){if(!isAdmin())return;cl.marks.splice(mi,1);state.cleaningLog=state.cleaningLog.filter(function(l){return!(l.cleaningId===cl.id&&l.date===today())})}else{var cm={date:today(),time:timeNow()};cl.marks.push(cm);state.cleaningLog.push({id:id(),cleaningId:cl.id,title:cl.title,area:cl.area,date:cm.date,time:cm.time,total:state.cleaning.length})}save();render('cleaning')}}if(a==='delete-cleaning'){state.cleaning=state.cleaning.filter(function(x){return x.id!==i});save();render('cleaning');showToast('Renholdsoppgave slettet')}if(a==='toggle-weekly-cleaning'){var wc=state.weeklyCleaning.find(function(x){return x.id===i});if(wc){var wk=weekStart(),wi=wc.marks.findIndex(function(m){return m.week===wk});if(wi>=0){if(!isAdmin())return;wc.marks.splice(wi,1);state.weeklyCleaningLog=state.weeklyCleaningLog.filter(function(l){return!(l.weeklyCleaningId===wc.id&&l.week===wk)})}else{var wm={date:today(),time:timeNow(),week:wk};wc.marks.push(wm);state.weeklyCleaningLog.push({id:id(),weeklyCleaningId:wc.id,title:wc.title,area:wc.area,date:wm.date,time:wm.time,week:wk,total:state.weeklyCleaning.length})}save();render('cleaning')}}if(a==='delete-weekly-cleaning'){state.weeklyCleaning=state.weeklyCleaning.filter(function(x){return x.id!==i});save();render('cleaning');showToast('Ukentlig oppgave slettet')}if(a==='close-deviation'&&isAdmin()){var d=state.deviations.find(function(x){return x.id===i});if(d){d.status='closed';save();render('deviations');showToast('Avvik markert som lukket')}}if(a==='delete-cleaning-history'){state.cleaningLog=state.cleaningLog.filter(function(x){return x.date!==i});state.cleaning.forEach(function(c){c.marks=(c.marks||[]).filter(function(m){return m.date!==i})});save();render(view.dataset.currentPage);showToast('Daglig historikk slettet')}if(a==='delete-weekly-cleaning-history'){state.weeklyCleaningLog=state.weeklyCleaningLog.filter(function(x){return(x.week||weekStart())!==i});state.weeklyCleaning.forEach(function(c){c.marks=(c.marks||[]).filter(function(m){return m.week!==i})});save();render(view.dataset.currentPage);showToast('Ukentlig historikk slettet')}if(a==='delete-entry'&&state[k]){var deleted=state[k].find(function(x){return x.id===i});state[k]=state[k].filter(function(x){return x.id!==i});if(k==='controlLog'&&deleted)state.controls.forEach(function(c){var sameControl=deleted.controlId!=null?String(c.id)===String(deleted.controlId):c.title===deleted.title;if(sameControl)c.marks=(c.marks||[]).filter(function(m){return m.date!==deleted.date||(deleted.time&&m.time!==deleted.time)})});save();render(view.dataset.currentPage);showToast('Registrering slettet')}});
 document.getElementById('closeModal').addEventListener('click',closeModal);modal.addEventListener('click',function(e){if(e.target===modal)closeModal()});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&modal.classList.contains('open'))closeModal()});form.addEventListener('click',function(e){if(e.target.id==='cancelModal')closeModal()});form.addEventListener('change',function(e){if(e.target.name!=='place'||modal.dataset.type!=='temp')return;var custom=form.querySelector('#otherPlace'),isOther=e.target.value==='__other';custom.hidden=!isOther;custom.required=isOther;if(isOther)custom.focus()});
 form.addEventListener('submit',function(e){e.preventDefault();var d=Object.fromEntries(new FormData(form).entries()),type=modal.dataset.type,common={id:id(),date:d.date||today(),time:d.time||timeNow()};if(type==='staff'||type==='resetPassword'||type==='changePassword'){handleAccountForm(type,d);return}if(type==='temp')state.temps.push(Object.assign(common,{place:(d.place==='__other'?d.otherPlace.trim():d.place),value:d.value,period:d.period,min:d.min,max:d.max,responsible:d.responsible.trim(),note:d.note.trim()}));if(type==='receipt')state.receipts.push(Object.assign(common,{product:d.product.trim(),supplier:d.supplier.trim(),quantity:d.quantity.trim(),batch:d.batch.trim(),bestBefore:d.bestBefore,receivedTemp:d.receivedTemp,condition:d.condition,responsible:d.responsible.trim(),note:d.note.trim()}));if(type==='cooling')state.cooling.push(Object.assign(common,{product:d.product.trim(),startTemp:d.startTemp,endTemp:d.endTemp,startTime:d.startTime,endTime:d.endTime,duration:duration(d.startTime,d.endTime),responsible:d.responsible.trim(),note:d.note.trim()}));if(type==='deviation')state.deviations.push(Object.assign(common,{title:d.title.trim(),category:d.category,description:d.description.trim(),action:d.action.trim(),responsible:d.responsible.trim(),status:'open'}));if(type==='control')state.controls.push({id:id(),title:d.title.trim(),frequency:d.frequency,lastDone:'',marks:[]});if(type==='cleaning')state.cleaning.push({id:id(),title:d.title.trim(),area:d.area,marks:[]});if(type==='weeklyCleaning')state.weeklyCleaning.push({id:id(),title:d.title.trim(),area:d.area,marks:[]});save();closeModal();render({temp:'temperature',cooling:'cooling',deviation:'deviations',control:'controls',cleaning:'cleaning',weeklyCleaning:'cleaning',receipt:'receipts'}[type]||'dashboard');showToast('Registreringen er lagret')});
 document.getElementById('exportBtn').addEventListener('click',function(){var blob=new Blob([JSON.stringify({app:'Siam Seni Internkontroll',exportedAt:new Date().toISOString(),temps:state.temps,cooling:state.cooling,deviations:state.deviations,controls:state.controls,controlLog:state.controlLog,cleaning:state.cleaning,cleaningLog:state.cleaningLog,weeklyCleaning:state.weeklyCleaning,weeklyCleaningLog:state.weeklyCleaningLog,receipts:state.receipts},null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='siam-seni-internkontroll-'+today()+'.json';a.click();URL.revokeObjectURL(a.href);showToast('Sikkerhetskopi lastet ned')});document.getElementById('printBtn').addEventListener('click',function(){window.print()});
@@ -407,9 +672,10 @@ view.addEventListener('input',function(e){
   if(noteId){
     var c=state.controls.find(function(x){return x.id===noteId});
     if(c){
-      c.note=e.target.value;
       var date=today();
       var log=state.controlLog.find(function(row){return row.controlId===c.id&&row.date===date});
+      if(!isAdmin()&&(log||controlDone(c)))return;
+      c.note=e.target.value;
       if(log){
         log.note=c.note;
         var shown=displayedRecords.find(function(x){return x.source==='controlLog'&&x.id===log.id});
@@ -421,7 +687,7 @@ view.addEventListener('input',function(e){
   if(e.target.id==='historySearch'){
     var q=e.target.value.trim().toLocaleLowerCase('nb-NO');
     var rows=entries().filter(function(x){
-      return [x.kind,x.label,x.detail,x.date,x.clock,x.responsible,x.note,x.category,x.description,x.action,x.batch,x.quantity]
+      return [x.kind,x.label,x.detail,x.date,x.clock,x.responsible,x.note,x.category,x.description,x.action,x.batch,x.quantity,x.tasks&&x.tasks.map(taskReport).join(' ')]
         .join(' ').toLocaleLowerCase('nb-NO').includes(q);
     });
     document.getElementById('historyTable').innerHTML=historyTable(rows,!!q);
@@ -430,14 +696,14 @@ view.addEventListener('input',function(e){
 });
 async function apiRequest(path,options){var opt=Object.assign({credentials:'same-origin',headers:{}},options||{});if(opt.body&&typeof opt.body==='object'){opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(opt.body)}var response=await fetch(path,opt),data={};try{data=await response.json()}catch(e){}if(!response.ok){var error=new Error(data.error||'Kunne ikke kontakte serveren');error.status=response.status;throw error}return data}
 function showAuth(mode,message){if(recordDialog.open)recordDialog.close();displayedRecords=[];mainApp.hidden=true;authScreen.hidden=false;var error=message?'<div class="auth-error" id="authError">'+esc(message)+'</div>':'<div class="auth-error" id="authError"></div>';if(mode==='setup'){authContent.innerHTML='<h1 class="auth-title">Opprett eierkonto</h1><p class="auth-copy">Lag den første administratoren. Kontoen bruker brukernavn og passord, uten e-post.</p><form class="auth-form" data-auth="setup"><div class="auth-field"><label for="setupName">Navn</label><input id="setupName" name="name" required minlength="2" maxlength="80" autocomplete="name"></div><div class="auth-field"><label for="setupUsername">Brukernavn</label><input id="setupUsername" name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._-]+" autocomplete="username"></div><div class="auth-field"><label for="setupPassword">Passord</label><input id="setupPassword" name="password" type="password" required minlength="12" autocomplete="new-password"></div><div class="auth-field"><label for="setupConfirm">Gjenta passord</label><input id="setupConfirm" name="confirm" type="password" required minlength="12" autocomplete="new-password"></div>'+error+'<button class="primary" type="submit">Opprett eierkonto</button></form><div class="auth-foot">Bruk et passord på minst 12 tegn, og ikke det samme som brukernavnet. Opprett denne kontoen mens Cloudflare-tilgangen fortsatt er beskyttet.</div>'}else if(mode==='error'){authContent.innerHTML='<h1 class="auth-title">Tjenesten er ikke klar</h1><p class="auth-copy">'+esc(message||'Kunne ikke koble til databasen.')+'</p><button class="primary" id="retryAuth" type="button">Prøv igjen</button><div class="auth-foot">Når Worker og database er koblet sammen, kan du logge inn her.</div>'}else{authContent.innerHTML='<h1 class="auth-title">Logg inn</h1><p class="auth-copy">Skriv inn brukernavnet og passordet du har fått fra restaurantens administrator.</p><form class="auth-form" data-auth="login"><div class="auth-field"><label for="loginUsername">Brukernavn</label><input id="loginUsername" name="username" required autocomplete="username"></div><div class="auth-field"><label for="loginPassword">Passord</label><div class="password-input"><input id="loginPassword" name="password" type="password" required autocomplete="current-password"><button class="password-toggle" type="button" data-toggle-password aria-label="Vis passord" aria-pressed="false">Vis</button></div></div>'+error+'<button class="primary" type="submit">Logg inn</button></form><div class="auth-foot">Bruk din egen konto. Hvis du har glemt passordet, kontakt administratoren.</div>'}var retry=document.getElementById('retryAuth');if(retry)retry.addEventListener('click',startApp)}
-function normalizeState(value){var base=fresh(),s=value&&typeof value==='object'?value:base;['temps','cooling','deviations','controls','controlLog','cleaning','cleaningLog','weeklyCleaning','weeklyCleaningLog','receipts'].forEach(function(k){if(!Array.isArray(s[k]))s[k]=base[k]});s.controls.forEach(function(x){if(!Array.isArray(x.marks))x.marks=x.lastDone?[{date:x.lastDone,time:''}]:[]});s.cleaning.forEach(function(x){if(!Array.isArray(x.marks))x.marks=[]});s.weeklyCleaning.forEach(function(x){if(!Array.isArray(x.marks))x.marks=[]});s.cleaning.forEach(function(x){x.marks.forEach(function(m){if(!s.cleaningLog.some(function(l){return l.cleaningId===x.id&&l.date===m.date}))s.cleaningLog.push({id:id(),cleaningId:x.id,title:x.title,area:x.area,date:m.date,time:m.time||'',total:s.cleaning.length})})});s.weeklyCleaning.forEach(function(x){x.marks.forEach(function(m){var wk=m.week||weekStart();if(!s.weeklyCleaningLog.some(function(l){return l.weeklyCleaningId===x.id&&l.week===wk}))s.weeklyCleaningLog.push({id:id(),weeklyCleaningId:x.id,title:x.title,area:x.area,date:m.date||today(),time:m.time||'',week:wk,total:s.weeklyCleaning.length})})});s.cleaningLog.forEach(function(x){if(!x.total)x.total=s.cleaning.length});s.weeklyCleaningLog.forEach(function(x){if(!x.total)x.total=s.weeklyCleaning.length;if(!x.week)x.week=weekStart()});return s}
+function normalizeState(value){var base=fresh(),s=value&&typeof value==='object'?value:base;['temps','cooling','deviations','controls','controlLog','cleaning','cleaningLog','weeklyCleaning','weeklyCleaningLog','receipts'].forEach(function(k){if(!Array.isArray(s[k]))s[k]=base[k]});s.controls.forEach(function(x){if(!Array.isArray(x.marks))x.marks=x.lastDone?[{date:x.lastDone,time:''}]:[]});s.cleaning.forEach(function(x){if(!Array.isArray(x.marks))x.marks=[]});s.weeklyCleaning.forEach(function(x){if(!Array.isArray(x.marks))x.marks=[]});s.cleaning.forEach(function(x){x.marks.forEach(function(m){if(!s.cleaningLog.some(function(l){return l.cleaningId===x.id&&l.date===m.date}))s.cleaningLog.push({id:id(),cleaningId:x.id,title:x.title,area:x.area,date:m.date,time:m.time||'',total:s.cleaning.length})})});s.weeklyCleaning.forEach(function(x){x.marks.forEach(function(m){var wk=m.week||weekStart();if(!s.weeklyCleaningLog.some(function(l){return l.weeklyCleaningId===x.id&&l.week===wk}))s.weeklyCleaningLog.push({id:id(),weeklyCleaningId:x.id,title:x.title,area:x.area,date:m.date||today(),time:m.time||'',week:wk,total:s.weeklyCleaning.length})})});return s}
 async function startApp(){var pageUrl=new URL(window.location.href),loginError=pageUrl.searchParams.get('login_error'),loginMessage=loginError==='locked'?'For mange forsøk. Vent litt og prøv igjen.':loginError==='invalid'?'Brukernavnet eller passordet er feil.':'';if(loginError)window.history.replaceState(null,'',pageUrl.pathname);try{var status=await apiRequest('/api/status');if(status.needsSetup){showAuth('setup');return}try{var session=await apiRequest('/api/me');currentUser=session.user;await openApp()}catch(error){if(error.status===401){showAuth('login',loginMessage);return}throw error}}catch(error){showAuth('error','Worker eller database svarer ikke. Kontroller at den nye versjonen er publisert og at databasen er koblet til.')}}
 async function openApp(){authScreen.hidden=true;mainApp.hidden=false;document.getElementById('userChip').textContent=currentUser.name+' · '+(currentUser.role==='admin'?'Admin':'Ansatt');document.getElementById('accountsNav').hidden=currentUser.role!=='admin';document.getElementById('changePasswordBtn').hidden=currentUser.role!=='admin';updateSyncStatus('ok','Koblet til felles lagring');try{var remote=await apiRequest('/api/data');serverRevision=remote.revision;if(remote.state)state=normalizeState(remote.state);else{state=normalizeState(state);await syncNow()}try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}if(currentUser.role==='admin'){var accountData=await apiRequest('/api/users');userList=accountData.users}else{userList=[]}render('dashboard')}catch(error){if(error.status===401){currentUser=null;showAuth('login','Økten er utløpt. Logg inn igjen.')}else{updateSyncStatus('error','Kunne ikke laste data');showToast(error.message)}}}
 function updateSyncStatus(kind,text){var node=document.getElementById('syncStatus');if(!node)return;node.innerHTML='<span class="status-dot '+(kind==='error'?'error':kind==='pending'?'pending':'')+'"></span>'+esc(text)}
 function queueSave(){clearTimeout(saveTimer);clearTimeout(syncRetryTimer);syncRetryTimer=null;syncRetryDelay=2000;updateSyncStatus('pending','Lagrer endringer…');saveTimer=setTimeout(syncNow,450)}
 function scheduleSyncRetry(){if(syncRetryTimer)return;syncRetryTimer=setTimeout(function(){syncRetryTimer=null;syncNow()},syncRetryDelay);syncRetryDelay=Math.min(syncRetryDelay*2,60000)}
-async function syncNow(){if(!currentUser)return;if(syncRunning){syncAgain=true;return}syncRunning=true;var conflict=false;updateSyncStatus('pending','Lagrer endringer…');try{var response=await apiRequest('/api/data',{method:'PUT',body:{expectedRevision:serverRevision,state:state}});serverRevision=response.revision;clearTimeout(syncRetryTimer);syncRetryTimer=null;syncRetryDelay=2000;updateSyncStatus('ok','Synkronisert med felles lagring')}catch(error){if(error.status===409){conflict=true;syncAgain=false;updateSyncStatus('error','En annen enhet har lagret nyere data. Last siden på nytt.');showToast(error.message)}else if(error.status===401){currentUser=null;clearTimeout(syncRetryTimer);syncRetryTimer=null;showAuth('login','Økten er utløpt. Logg inn igjen.')}else if(error.status>=400&&error.status<500){updateSyncStatus('error',error.message||'Serveren avviste lagringen.');showToast(error.message||'Serveren avviste lagringen.')}else{var message=error.status?'Serverfeil (HTTP '+error.status+'). Prøver igjen…':'Nettverksfeil. Prøver igjen automatisk…';updateSyncStatus('error',message);showToast('Endringene er lagret på denne enheten mens forbindelsen gjenopprettes.');scheduleSyncRetry()}}finally{syncRunning=false;if(syncAgain&&!conflict){syncAgain=false;queueSave()}}}
-window.addEventListener('online',function(){if(!currentUser)return;clearTimeout(syncRetryTimer);syncRetryTimer=null;syncRetryDelay=2000;syncNow()});
+async function syncNow(){clearTimeout(saveTimer);saveTimer=null;if(!currentUser||recordSaving)return;if(syncRunning){syncAgain=true;return}syncRunning=true;var conflict=false;updateSyncStatus('pending','Lagrer endringer…');try{var response=await apiRequest('/api/data',{method:'PUT',body:{expectedRevision:serverRevision,state:state}});serverRevision=response.revision;clearTimeout(syncRetryTimer);syncRetryTimer=null;syncRetryDelay=2000;updateSyncStatus('ok','Synkronisert med felles lagring')}catch(error){if(error.status===409){conflict=true;syncAgain=false;updateSyncStatus('error','En annen enhet har lagret nyere data. Last siden på nytt.');showToast(error.message)}else if(error.status===401){currentUser=null;clearTimeout(syncRetryTimer);syncRetryTimer=null;showAuth('login','Økten er utløpt. Logg inn igjen.')}else if(error.status>=400&&error.status<500){updateSyncStatus('error',error.message||'Serveren avviste lagringen.');showToast(error.message||'Serveren avviste lagringen.')}else{var message=error.status?'Serverfeil (HTTP '+error.status+'). Prøver igjen…':'Nettverksfeil. Prøver igjen automatisk…';updateSyncStatus('error',message);showToast('Endringene er lagret på denne enheten mens forbindelsen gjenopprettes.');scheduleSyncRetry()}}finally{syncRunning=false;if(syncAgain&&!conflict){syncAgain=false;queueSave()}}}
+window.addEventListener('online',function(){if(!currentUser||!syncRetryTimer||recordSaving)return;clearTimeout(syncRetryTimer);syncRetryTimer=null;syncRetryDelay=2000;syncNow()});
 async function refreshUsers(){var data=await apiRequest('/api/users');userList=data.users;render('accounts')}
 async function toggleUser(userId){try{var user=userList.find(function(x){return String(x.id)===String(userId)});if(!user)return;await apiRequest('/api/users/'+userId,{method:'PATCH',body:{active:!user.active}});await refreshUsers();showToast(user.active?'Konto deaktivert':'Konto aktivert')}catch(error){showToast(error.message)}}
 async function handleAccountForm(type,data){try{if(type==='staff'){await apiRequest('/api/users',{method:'POST',body:{name:data.name,username:data.username,password:data.password}});closeModal();await refreshUsers();showToast('Ansattkonto opprettet');return}if(type==='resetPassword'){if(data.password!==data.confirmPassword)throw new Error('Passordene er ikke like');await apiRequest('/api/users/'+modal.dataset.userId,{method:'PATCH',body:{password:data.password}});closeModal();showToast('Passordet er oppdatert.');return}if(data.newPassword!==data.confirmPassword)throw new Error('Passordene er ikke like');await apiRequest('/api/password',{method:'POST',body:{currentPassword:data.currentPassword,newPassword:data.newPassword}});closeModal();showToast('Passordet er byttet')}catch(error){showToast(error.message)}}

@@ -238,10 +238,12 @@ async function updateStaff(request, env, userId, session) {
 }
 
 async function readStoredState(env) {
-  const [parts, meta] = await Promise.all([
-    env.DB.prepare("SELECT collection, payload FROM app_state_parts ORDER BY part_key").all(),
-    env.DB.prepare("SELECT revision FROM app_state_meta WHERE id = 1").first()
+  // Read the revision and the records in the same snapshot, including when two people save at once.
+  const [parts, metaResult] = await env.DB.batch([
+    env.DB.prepare("SELECT collection, payload FROM app_state_parts ORDER BY part_key"),
+    env.DB.prepare("SELECT revision FROM app_state_meta WHERE id = 1")
   ]);
+  const meta = metaResult.results[0];
   if (!(parts.results || []).length) return { state: null, revision: Number(meta?.revision || 0) };
   const state = Object.fromEntries(COLLECTIONS.map((key) => [key, []]));
   for (const part of parts.results || []) {
@@ -261,8 +263,11 @@ async function putData(request, env, session) {
   if (!body || !body.state || !Number.isInteger(body.expectedRevision) || body.expectedRevision < 0) return json({ error: "ข้อมูลบันทึกไม่ถูกต้อง" }, 400);
   for (const key of COLLECTIONS) if (!Array.isArray(body.state[key])) return json({ error: "รูปแบบข้อมูลไม่ถูกต้อง" }, 400);
   if (session.user.role !== "admin") {
+    const denied = () => json({ error: "Bare administrator kan endre eller slette historikk." }, 403);
+    if (body.intent === "edit-history") return denied();
     const stored = await readStoredState(env);
-    if (stored.state && hasRemovedRecords(stored.state, body.state)) return json({ error: "Bare administrator kan slette historikk." }, 403);
+    if (stored.revision !== body.expectedRevision) return json({ error: "Data er endret på en annen enhet. Last siden på nytt.", revision: stored.revision }, 409);
+    if (!staffCanAppend(stored.state, body.state)) return denied();
   }
   const partitions = partitionState(body.state);
   if (!partitions) return json({ error: "ข้อมูลมีขนาดใหญ่เกินไป ให้ส่งออกสำรองข้อมูลและติดต่อผู้ดูแล" }, 413);
@@ -284,27 +289,77 @@ async function putData(request, env, session) {
   return json({ ok: true, revision: Number(saved.revision) });
 }
 
-function hasRemovedRecords(previousState, nextState) {
-  for (const collection of COLLECTIONS) {
-    const previous = Array.isArray(previousState[collection]) ? previousState[collection] : [];
-    const next = Array.isArray(nextState[collection]) ? nextState[collection] : [];
-    const nextKeys = new Set(next.map(recordKey));
-    if (previous.some((item) => !nextKeys.has(recordKey(item)))) return true;
+// A normal sync sends the entire state. Check existing rows even without an explicit edit intent.
+// Match by value with multiplicity so older rows without IDs are also protected.
+function appendOnly(before, after, keys, allowNew = () => true) {
+  const pending = new Map(), used = new Set();
+  for (const row of before) {
+    const value = JSON.stringify(row);
+    pending.set(value, (pending.get(value) || 0) + 1);
+    for (const key of keys(row)) used.add(key);
   }
-  for (const collection of ["controls", "cleaning", "weeklyCleaning"]) {
-    const nextById = new Map((nextState[collection] || []).map((item) => [String(item?.id), item]));
-    for (const previous of previousState[collection] || []) {
-      const next = nextById.get(String(previous?.id));
-      if (!next) continue;
-      const nextMarks = new Set((Array.isArray(next.marks) ? next.marks : []).map((mark) => JSON.stringify(mark)));
-      if ((Array.isArray(previous.marks) ? previous.marks : []).some((mark) => !nextMarks.has(JSON.stringify(mark)))) return true;
+  for (const row of after) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+    const value = JSON.stringify(row);
+    if (pending.get(value)) {
+      if (pending.get(value) === 1) pending.delete(value);
+      else pending.set(value, pending.get(value) - 1);
+      continue;
+    }
+    if (!allowNew(row)) return false;
+    for (const key of keys(row)) {
+      if (used.has(key)) return false;
+      used.add(key);
     }
   }
-  return false;
+  return pending.size === 0;
 }
 
-function recordKey(item) {
-  return item && item.id !== undefined && item.id !== null ? `id:${String(item.id)}` : `legacy:${JSON.stringify(item)}`;
+function staffCanAppend(before, after) {
+  const links = { controlLog: "controlId", cleaningLog: "cleaningId", weeklyCleaningLog: "weeklyCleaningId" };
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Oslo" }).format(new Date());
+  const monday = new Date(today + "T12:00:00Z");
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  const week = monday.toISOString().slice(0, 10);
+  // A checked task has both a mark on the checklist and a row in the grouped history.
+  // Protect both representations, including when the client rebuilds a missing log from a mark.
+  const pastDays = new Set((before?.cleaningLog || []).map(row => row.date));
+  const pastWeeks = new Set((before?.weeklyCleaningLog || []).map(row => row.week));
+  pastDays.delete(today);
+  pastWeeks.delete(week);
+  const mayAddDaily = row => !pastDays.has(row.date);
+  const mayAddWeekly = row => !pastWeeks.has(row.week);
+  for (const name of COLLECTIONS) {
+    const previous = before?.[name] || [];
+    if (["controls", "cleaning", "weeklyCleaning"].includes(name)) {
+      const current = new Map(after[name].map(row => [String(row?.id), row]));
+      if (current.size !== after[name].length) return false;
+      const period = name === "weeklyCleaning" ? "week" : "date";
+      const allowMark = name === "weeklyCleaning" ? mayAddWeekly : name === "cleaning" ? mayAddDaily : undefined;
+      for (const old of previous) {
+        const next = current.get(String(old.id));
+        if (!next || !Array.isArray(next.marks)) return false;
+        if (["id", "title", "area", "frequency", "lastDone"].some(key => old[key] !== next[key])) return false;
+        if (name === "controls" && old.note !== next.note && old.marks?.some(mark => mark.date === today)) return false;
+        if (!appendOnly(old.marks || [], next.marks, mark => [mark[period]], allowMark)) return false;
+        current.delete(String(old.id));
+      }
+      for (const item of current.values()) {
+        if (!Array.isArray(item?.marks) || !appendOnly([], item.marks, mark => [mark[period]], allowMark)) return false;
+      }
+      continue;
+    }
+    const allowRow = name === "weeklyCleaningLog" ? mayAddWeekly : name === "cleaningLog" ? mayAddDaily : undefined;
+    if (!appendOnly(previous, after[name], row => {
+      const keys = row.id == null ? [] : ["id:" + String(row.id)];
+      const link = links[name];
+      if (link && row[link] != null) {
+        keys.push(JSON.stringify([String(row[link]), name === "weeklyCleaningLog" ? row.week : row.date]));
+      }
+      return keys;
+    }, allowRow)) return false;
+  }
+  return true;
 }
 
 function partitionState(state) {
